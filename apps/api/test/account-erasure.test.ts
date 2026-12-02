@@ -11,6 +11,8 @@ import type { PrismaClient } from "@kararver/db";
 import { tombstoneOf } from "../src/modules/account-erasure/store.ts";
 import { decodeBase32, hotp } from "../src/modules/security/totp.ts";
 import { snapshotDay } from "../../worker/src/jobs/snapshots/job.ts";
+import { collectPackage } from "../../worker/src/jobs/data-exports/collect.ts";
+import { createPrismaCommentStore } from "../src/modules/comments/prisma-store.ts";
 import { createHarness, prismaBackend, sessionCookie, tokenFrom, WEB_ORIGIN, type Harness } from "./support/harness.ts";
 
 const backend = prismaBackend();
@@ -391,6 +393,39 @@ describe("hesap anonimleştirme (postgres)", { skip: backend ? false : "TEST_DAT
     assert.equal(await db.report.count({ where: { reporterId: user.id } }), 1);
     assert.equal(await db.comment.count({ where: { pollId: own.id, body: "BASKASININ-YORUMU" } }), 1);
     assert.equal((await userRow(other.id)).email, other.email);
+
+    // Ürün kararı: anket sahibi silindiyse üçüncü kişinin yorumu da
+    // misafire / yorum sahibine / başka oturuma normal API ile açılmaz.
+    const retainedComment = await db.comment.findFirstOrThrow({
+      where: { pollId: own.id, authorId: other.id },
+      select: { id: true, body: true, status: true },
+    });
+    assert.equal(retainedComment.body, "BASKASININ-YORUMU");
+    assert.equal(retainedComment.status, "ACTIVE", "başkasının içeriği zorla silinmedi");
+    for (const cookie of [undefined, other.cookie, boss.cookie]) {
+      assertError(await send("GET", `/polls/${own.id}/comments`, undefined, cookie), 404, "NOT_FOUND");
+      assertError(await send("GET", `/comments/${comment.id}/replies`, undefined, cookie), 404, "NOT_FOUND");
+    }
+
+    // Defense-in-depth: route doğrulaması atlanıp store doğrudan çağrılsa
+    // bile kaldırılmış anketin yorumları listelenemez veya tekil okunamaz.
+    const publicComments = createPrismaCommentStore(db);
+    assert.equal(await publicComments.isPollVisible(own.id), false);
+    assert.deepEqual(await publicComments.listTopLevel(own.id, "COMMENT", "new", { after: null, limit: 10 }, other.id), []);
+    assert.equal(await publicComments.findComment(retainedComment.id, other.id), null);
+    assert.equal(await publicComments.listReplies(comment.id, { after: null, limit: 10 }, other.id), null);
+    // Normal profilindeki yorum listesi de kamuya kapalıdır; kişi veri erişim hakkıyla karıştırılmaz.
+    const publicProfile = await send("GET", `/profiles/${other.username}/comments`);
+    assert.equal(publicProfile.statusCode, 200, publicProfile.body);
+    assert.equal(JSON.stringify(publicProfile.json()).includes("BASKASININ-YORUMU"), false);
+
+    // Bu veri **yalnız yorum sahibinin kişisel veri paketine** dahildir.
+    // Aynı paket başkasının yorumu veya silinen hesabın özel içeriğini taşımaz.
+    const ownerExport = await collectPackage(db, other.id, h.clock.now);
+    assert.ok(ownerExport.collections.comments?.some((c) => c.id === retainedComment.id && c.body === retainedComment.body));
+    const strangerExport = await collectPackage(db, boss.id, h.clock.now);
+    assert.equal(strangerExport.collections.comments?.some((c) => c.id === retainedComment.id), false);
+
     const shown = await send("GET", `/polls/${own.id}`);
     assert.equal(shown.statusCode, 404, shown.body);
     assert.equal(JSON.stringify(shown.json()).includes(user.username), false, "eski kullanıcı adı yanıtta yok");
@@ -432,6 +467,29 @@ describe("hesap anonimleştirme (postgres)", { skip: backend ? false : "TEST_DAT
     ]) {
       assert.equal(n, 0);
     }
+  });
+
+  test("#372 §3: kişiye bağlanan olaylar (aktör, USER konusu, payload, natural_key) teslimleriyle silinir; başkasının olayı kalır", async () => {
+    const user = await signUp();
+    const other = await signUp();
+    const event = (data: { type: string; actorId: string | null; subjectType: string; subjectId: string; payload: Record<string, unknown>; naturalKey?: string }) =>
+      db.domainEvent.create({ data: { id: randomUUID(), version: 1, occurredAt: h.clock.now, ...data, payload: data.payload as never } });
+    const mine = [
+      await event({ type: "comment.created", actorId: user.id, subjectType: "COMMENT", subjectId: randomUUID(), payload: { pollId: randomUUID() } }),
+      await event({ type: "sanction.applied", actorId: other.id, subjectType: "USER", subjectId: user.id, payload: { sanctionId: randomUUID() } }),
+      await event({ type: "vote.invalidated", actorId: other.id, subjectType: "POLL", subjectId: randomUUID(), payload: { voteId: randomUUID(), voterId: user.id, optionId: randomUUID() } }),
+      await event({ type: "vote.submitted", actorId: null, subjectType: "POLL", subjectId: randomUUID(), payload: {}, naturalKey: `vote.submitted:${randomUUID()}:${user.id}` }),
+    ];
+    await db.eventDelivery.create({ data: { eventId: mine[0]!.id, consumer: "notifications", nextAttemptAt: h.clock.now } });
+    const keep = await event({ type: "comment.created", actorId: other.id, subjectType: "COMMENT", subjectId: randomUUID(), payload: { pollId: randomUUID() } });
+    await db.eventDelivery.create({ data: { eventId: keep.id, consumer: "notifications", nextAttemptAt: h.clock.now } });
+
+    assert.equal((await erase(user)).statusCode, 200);
+    assert.equal(await db.domainEvent.count({ where: { id: { in: mine.map((e) => e.id) } } }), 0);
+    assert.equal(await db.eventDelivery.count({ where: { eventId: mine[0]!.id } }), 0, "teslim satırları da gider");
+    assert.equal(await db.domainEvent.count({ where: { OR: [{ actorId: user.id }, { subjectType: "USER", subjectId: user.id }] } }), 0);
+    assert.equal(await db.domainEvent.count({ where: { id: keep.id } }), 1, "başkasının olayı silinmez");
+    assert.equal(await db.eventDelivery.count({ where: { eventId: keep.id } }), 1);
   });
 
   test("avatar yayından kalkar (REJECTED, public anahtar boş) ve hazır veri paketi geçersiz olur (anahtar ve token silinir)", async () => {
