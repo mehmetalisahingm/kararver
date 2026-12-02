@@ -52,6 +52,8 @@ const REQUESTS: ReadonlyArray<{ category: SensitiveRisk["category"]; pattern: Re
   { category: "ethnicity", pattern: /\b(?:kurt musun turk musun|turk musun kurt musun|hangi etnik gruptansin|which ethnicity are you)\b/ },
   // Respondent's voting behaviour, political party or political views.
   { category: "political", pattern: /\b(?:siyasi|politik) (?:gorus(?:un|unuz|leriniz)?|tercih(?:in|iniz)?)\b|\b(?:hangi|hangi bir) (?:siyasi )?parti(?:ye|yi) (?:oy ver(?:din|diniz|iyorsun|iyorsunuz|eceksin|eceksiniz)|sec(?:tin|tiniz)|destekliyor(?:sun|sunuz)|yakin(?:sin|siniz))\b|\b(?:senin|sizin) (?:siyasi )?parti(?:n|niz)\b|\b(?:parti|siyasi hareket) (?:uyesi|uyeligin|uyesi misin)\b/ },
+  // Preserve direct political disclosure checks without blocking general contest voting.
+  { category: "political", pattern: /\b(?:hangi|hangi bir) (?:siyasi )?parti(?:den (?:yanasin|yanasiniz)|ye (?:oy vermeyi (?:dusunuyorsun|dusunuyorsunuz|planliyorsun|planliyorsunuz|istiyorsun|istiyorsunuz)|oy verir(?:sin|siniz))|yi (?:destekler(?:sin|siniz)|desteklemeyi (?:dusunuyorsun|dusunuyorsunuz)))\b|\b(?:genel|yerel|cumhurbaskanligi|milletvekili|belediye) secim(?:de|inde|lerde|lerinde)? (?:hangi adaya|hangi partiye|kime) oy ver(?:eceksin|eceksiniz|iyorsun|iyorsunuz|irsin|irsiniz)\b/ },
   // Religion, denominations and philosophical belief about the respondent.
   { category: "belief", pattern: /\b(?:hangi|hangi bir|ne|senin|sizin) (?:dine|dini|din|mezhep|inanc|inanca)\b|\b(?:dinin|dininiz|mezhebin|mezhebiniz|inancin|inanciniz|felsefi inancin|felsefi inanciniz) (?:ne|nedir)\b|\b(?:musluman|hristiyan|yahudi|ateist|agnostik|alevi|sunni|dindar) (?:misin|misiniz|miydin|miydiniz)\b/ },
   // Personal diagnoses, prescriptions, psychological/physical conditions.
