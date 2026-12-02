@@ -281,3 +281,26 @@ test("review #371: obfuscated political respondent prompts remain protected afte
   assert.equal(detectSensitiveSurvey({ title: "Yarışmada kime oy verdin?" }), null);
   assert.equal(detectSensitiveSurvey({ title: "Depresyon teşhisi kondu mu diye nereden anlarız?" }), null);
 });
+
+test("review #395: direct political affiliation and future voting remain protected", () => {
+  for (const title of [
+    "Hangi partiden yanasın?", "Hangi partiden yanasınız?",
+    "Hangi partiye oy vermeyi düşünüyorsun?",
+    "Hangi siyasi partiye oy vermeyi planlıyorsunuz?",
+    "Önümüzdeki genel seçimde kime oy vereceksin?",
+    "Yerel seçimlerde hangi adaya oy vereceksiniz?",
+    "Hangi partiyi desteklersiniz?", "Hangi partiye oy verirsin?",
+  ]) {
+    assert.deepEqual(detectSensitiveSurvey({ title }), { field: "title", category: "political" }, title);
+    assert.deepEqual(detectSensitiveSurvey({ title, options: [{ label: "CHP" }, { label: "AKP" }] }),
+      { field: "title", category: "political" }, title);
+  }
+  const question = "Hangi partiden yanasınız?";
+  assert.deepEqual(detectSensitiveSurvey({ title: "Genel soru", description: question }), { field: "description", category: "political" });
+  assert.deepEqual(detectSensitiveSurvey({ title: "Genel soru", addenda: [question] }), { field: "addenda.0.body", category: "political" });
+  for (const title of [
+    "Yarışmada kime oy verdin?", "Eurovision'da kime oy vereceksin?",
+    "Genel seçimde katılım oranı yükseldi mi?", "1950 seçimini hangi parti kazandı?",
+    "Hangi partiye daha fazla araştırma fonu ayrılmalı?", "Parti afişleri nasıl tasarlanmalı?",
+  ]) assert.equal(detectSensitiveSurvey({ title }), null, title);
+});
