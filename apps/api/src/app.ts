@@ -477,6 +477,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.metricsStore) registerMetricsRoutes(route, { store: deps.metricsStore });
   registerOpsRoutes(route, {
     probe: deps.opsProbe,
+    legacyAdultDeclarationEnforced: session.adultDeclarationRequired,
     telemetry,
     env: config.appEnv,
     startedAt,
