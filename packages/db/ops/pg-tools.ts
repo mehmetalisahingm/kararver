@@ -19,6 +19,7 @@ export function assertRemoteTls(connectionString: string): void {
   // not interpret query overrides consistently; a loopback authority must
   // never be able to turn into a remote connection after this check.
   if (!url.hostname) throw new Error("PostgreSQL bağlantı adresinde host zorunlu");
+  if (url.hash) throw new Error("PostgreSQL yedek/restore URL fragment desteklenmez");
   for (const key of url.searchParams.keys()) {
     if (key !== "sslmode") throw new Error("PostgreSQL yedek/restore URL sorgusunda yalnız sslmode desteklenir");
   }
@@ -50,6 +51,25 @@ export function pgEnv(connectionString: string): Record<string, string> {
   return env;
 }
 
+/**
+ * Prisma's pg adapter can consult process-level PG* defaults even when an
+ * explicit connection string is passed. Reject ambient connection settings
+ * before a DB operation; do not mutate shared process.env.
+ * PG_BIN, PGDATA and PG_CONFIG are tool/server paths, not client settings.
+ */
+export function assertOpsConnectionEnvironment(env: NodeJS.ProcessEnv = process.env): void {
+  const nonConnection = new Set(["PG_BIN", "PGDATA", "PG_CONFIG"]);
+  if (Object.keys(env).some(key => /^PG/i.test(key) && !nonConnection.has(key.toUpperCase()) && env[key] !== undefined)) {
+    throw new Error("PostgreSQL yedek/restore işlemi için ortam PG bağlantı değişkenleri kaldırılmalı");
+  }
+}
+
+/** Child libpq never inherits PGHOSTADDR, PGSERVICE, PGOPTIONS, or other PG* defaults. */
+export function pgChildEnv(connectionString: string, parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = Object.fromEntries(Object.entries(parent).filter(([key]) => !/^PG/i.test(key)));
+  return { ...env, ...pgEnv(connectionString) };
+}
+
 /** Hedef adresi aynı sunucuda başka bir veritabanına çevirir (CREATE DATABASE için ör. "postgres"). */
 export function withDatabase(connectionString: string, database: string): string {
   const url = new URL(connectionString);
@@ -70,7 +90,7 @@ export function redact(connectionString: string): string {
 
 export async function run(tool: "pg_dump" | "pg_restore", args: string[], connectionString: string): Promise<void> {
   const child = spawn(pgTool(tool), args, {
-    env: { ...process.env, ...pgEnv(connectionString) },
+    env: pgChildEnv(connectionString),
     stdio: ["ignore", "inherit", "pipe"],
   });
   let stderr = "";
