@@ -165,7 +165,12 @@ export function createPrismaModerationAppealStore(prisma: PrismaClient, options:
         where: { rejectionActionId, recipientId: userId, recipient: { deletedAt: null } },
         select: { rejectionActionId: true, deliveredAt: true, deadlineAt: true, filedAt: true },
       });
-      return result ? { ...result, evaluatedAt: await dbNow(prisma) } : null;
+      if (!result) return null;
+      const evaluatedAt = await dbNow(prisma);
+      // A receipt whose delivery is in the future is not yet eligible.
+      // Do not advertise an OPEN window that the filing path would reject.
+      if (evaluatedAt < result.deliveredAt) return null;
+      return { ...result, evaluatedAt };
     },
     async file({ userId, rejectionActionId, reason }) {
       return prisma.$transaction(async (tx): Promise<AppealFileResult> => {
