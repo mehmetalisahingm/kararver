@@ -168,6 +168,33 @@ describe("durum karşılaştırması ve bağlantı", () => {
     }
   });
 
+  test("TLS kapısı URL sorgusuyla bağlantı hedefinin değişmesini ağdan önce reddeder", async () => {
+    const base = "postgresql://backup@localhost:5432/kararver_restore";
+    const urls = [
+      base + "?host=db.example&sslmode=disable",
+      base + "?host=db.example&sslmode=require",
+      base + "?%68ost=db.example&sslmode=disable",
+      base + "?hostaddr=192.0.2.1",
+      base + "?port=6543",
+      base + "?dbname=another",
+      base + "?sslmode=require&ssl=false",
+    ];
+    const invalidQuery = /yalnız sslmode desteklenir/;
+    const dir = await mkdtemp(path.join(os.tmpdir(), "kv48-target-"));
+    const missing = path.join(dir, "must-not-exist");
+    try {
+      for (const url of urls) {
+        assert.throws(() => pgEnv(url), invalidQuery);
+        await assert.rejects(backup(url, missing), invalidQuery);
+        await assert.rejects(restore(path.join(missing, "absent.dump"), url), invalidQuery);
+        await assert.rejects(recordBackupRun(url, {} as Manifest, "local"), invalidQuery);
+      }
+      await assert.rejects(readFile(missing), { code: "ENOENT" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("TLS kapısı yedek/restore bağlantısı ve dosya işlemlerinden önce çalışır", async () => {
     const url = "postgresql://backup@db.invalid:5432/kararver";
     const dir = await mkdtemp(path.join(os.tmpdir(), "kv48-tls-"));
