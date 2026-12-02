@@ -248,6 +248,19 @@ describe("yayın puanı (postgres)", { skip: backend ? false : "TEST_DATABASE_UR
     assert.ok(realReceipt);
     assert.ok(realReceipt.evaluatedAt.getTime() >= dbBefore!.at.getTime());
     assert.ok(realReceipt.evaluatedAt.getTime() <= dbAfter!.at.getTime());
+    // #339 lower-bound regression on the canonical #360 model. A clock
+    // one millisecond before delivery cannot expose or file an open window.
+    const beforeDeliveryStore = createPrismaModerationAppealStore(db, {
+      testClock: () => new Date(inboxDeliveredAt.getTime() - 1),
+    });
+    assert.equal(await beforeDeliveryStore.get(owner.id, rejectedAction.id), null);
+    assert.deepEqual(await beforeDeliveryStore.file({
+      userId: owner.id, rejectionActionId: rejectedAction.id,
+      reason: "Teslimden önce başvuru kabul edilmemeli.",
+    }), { kind: "not_reviewable" });
+    assert.equal((await db.moderationAppealWindow.findUniqueOrThrow({
+      where: { rejectionActionId: rejectedAction.id },
+    })).filedAt, null);
     const otherViewer = await login(await registerVerified());
     const forbiddenRead = await send("GET", `/me/moderation-appeals/${rejectedAction.id}`, undefined, otherViewer.cookie);
     assert.equal(forbiddenRead.statusCode, 404, forbiddenRead.body);
