@@ -50,3 +50,7 @@ Kanıt: `apps/api/test/adult-declaration.test.ts` (PostgreSQL) ve `packages/cont
 - KVKK çocukların kişisel veri korunması ve yaş güvenceleri üzerine duyuruları: https://www.kvkk.gov.tr/Icerik/8289/Dijital-Oyunlar-ve-Kisisel-Verilerin-Korunmasi-Sempozyumu
 
 **Durum:** Uygulama adayı, CI/staging ve hukuk kabulü bekliyor. **NO-GO.**
+
+## 2 Aralık 2026 — operasyon görünürlüğü (#355 / #373)
+
+SUPER_ADMIN'in salt okunur `GET /v1/admin/ops` yanıtı, bu API sürecindeki etkin eski hesap katılım kapısını `legacyAdultDeclarationEnforced` (boolean veya ölçüm yoksa null) alanında gösterir. Panel ayarı değiştirmez. Eski API alanı göndermediğinde “Ölçüm yok” gösterilir; varsayılan kapalı olduğu varsayılmaz. Yeni kayıt beyanı ve gerçek yaş doğrulaması ayrı konulardır. Yayın anahtarı, yetkiler veya mevcut hesaplar değiştirilmedi; yeni CI ve bağımsız kabul beklenir.
