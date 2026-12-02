@@ -251,7 +251,9 @@ export function createPrismaAccountErasureStore(prisma: PrismaClient): AccountEr
           },
         });
 
-        // Account erasure redacts only appeal free text; immutable evidence remains.
+        // The target user is already tombstoned within this transaction and
+        // active legal holds were checked under its lock. Keep only the
+        // immutable filing/receipt evidence, not the submitted free text.
         await tx.moderationAppealWindow.updateMany({
           where: { recipientId: userId, filedReason: { not: null } },
           data: { filedReason: null },
