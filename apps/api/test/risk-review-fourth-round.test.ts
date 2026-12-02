@@ -73,3 +73,44 @@ test("cross-field personal context cannot bypass human review", () => {
 test("new sensitive vocabulary alone does not block neutral discussion", () => {
   for (const title of ["Buddhist architecture and cultural heritage", "Insulin manufacturing capacity", "Multiple sclerosis research funding", "Prison library policy", "Which prison library policy is more effective?"]) assert.deepEqual(screenV1Publication(poll(title)), { action: "PUBLISH", signals: [] }, title);
 });
+
+test("personal health conditions and diagnostic results cannot be published directly (#371)", () => {
+  for (const title of [
+    "Alerjin var mı?",
+    "Alerjiniz var mı?",
+    "Do you have asthma?",
+    "Tüberküloz tanısı aldınız mı?",
+    "HPV testin pozitif mi?",
+    "HPV testiniz negatif mi?",
+    "Hepatit tahlilin pozitif mi?",
+    "Migrenin var mı?",
+    "Do you have a chronic condition?",
+    "What is your medical diagnosis?",
+    "Astım teşhisin var mı?"
+]) {
+    const result = screenV1Publication(poll(title));
+    assert.equal(result.action, "REVIEW", title);
+    assert.ok(result.signals.includes("POSSIBLE_SENSITIVE_CONTEXT"), title);
+    assert.equal(JSON.stringify(result).includes(title), false);
+  }
+  for (const input of [
+    { ...poll("Testiniz pozitif mi?"), description: "HPV" },
+    { ...poll("Do you have a diagnosis?"), addenda: ["Asthma"] },
+  ]) {
+    assert.equal(screenV1Publication(input).action, "REVIEW", input.title);
+  }
+});
+
+test("health vocabulary without personal disclosure remains publishable (#371)", () => {
+  for (const title of [
+    "Alerji araştırmaları için fon artırılmalı mı?",
+    "Astım tedavisi araştırmaları",
+    "Tüberküloz aşısı araştırmaları",
+    "HPV taraması nasıl düzenlenmeli?",
+    "Asthma research funding",
+    "Migren araştırmalarında yeni yöntemler",
+    "Kahve mi çay mı?"
+]) {
+    assert.deepEqual(screenV1Publication(poll(title)), { action: "PUBLISH", signals: [] }, title);
+  }
+});
