@@ -132,3 +132,21 @@ Bu runbook her ortamda aynı sırayla uygulanır. Yeni bir ortam ilk günden `MF
 - audit kayıtlarında sır, kurtarma kodu ya da şifreli kayıt yoktur.
 
 Mevcut `mfa.test.ts` ve step-up kullanan bütün API testleri değişmeden geçiyor.
+
+## 2 Aralık 2026 — izole kabul ve kanıt matrisi
+
+`48e301c` için Foundation, Container ve Frontend release CI başarılıdır. Bu yalnız o commit'in CI kanıtıdır. Ümit'in yeniden incelemesi yanlış v2 anahtarının doğrulanması ve yazım öncesi durma regresyonunu kaynak/test kapsamında doğrular. Gerçek restore veya yönetici kurtarma tatbikatı yerine geçmez.
+
+| Kapı | Beklenen kanıt | Durum |
+|---|---|---|
+| Aday sürüm | Tam SHA, aynı SHA'da CI ve bağımsız güvenlik onayı | CI başarılı; yeni head kabulü gerekli |
+| İzole restore | Private şifreli yedek, doğrulanmış manifest, boş ve karantinadaki DB, KV-48 tutarlılık ve silme kontrolü | Bekliyor |
+| Sır sahipliği ve kurtarma | Çevrimdışı kurtarma kopyası mevcut; erişim iki yetkili kişiyle doğrulandı; alternatif ADMIN ve owner kurtarma planı | Bekliyor |
+| Sentetik hesap tatbikatı | Eski ve yeni MFA akışları ile kurtarma kodu doğrulanır; hatalı giriş ve eşzamanlı onay negatifleri geçer | CI ayrı; izole uçtan uca kanıt bekliyor |
+| Yanlış anahtar | İzole sentetik ortamda başarısızlık, sıfır değişen kayıt ve doğru yapılandırmaya geri dönüş | Regresyon mevcut; restore üzerinde kabul bekliyor |
+| Gerçek staging kabulü | Yetkili kişi kendi oturumunda, onaylı bakım penceresinde doğrular; aynı SHA, maskeli sonuç ve durum kodları | Bekliyor |
+| Olay ve yayın kararı | #291 özel risk kaydı, #46 ve #54 owner GO; rollback hedefi v2 uyumlu | NO-GO |
+
+**Kanıt şablonu (yalnız sayılar/durumlar):** aday SHA, ortam sınıfı, kontrol tarihi, kontrol kimliği, PASS/FAIL/BLOCKED, toplam ve başarısız kontrol sayısı, inceleyen rol, geri dönüş doğrulandı mı. Gerçek kullanıcı kimlikleri, bağlantı adresleri, anahtarlar, TOTP veya kurtarma kodları, DB dump'ları ve özel olay içeriği public repo/CI çıktısına yazılmaz.
+
+Bu belgeyi güncellemek gerçek bakım penceresi açmaz; anahtar/pepper değişimi, toplu taşıma, gerçek hesap yenileme, restore ve public yayın yapılmış sayılmaz. Yeni CI ve bağımsız inceleme olmadan merge/GO verilmez.
