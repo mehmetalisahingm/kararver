@@ -9,6 +9,8 @@ import { after, before, describe, test } from "node:test";
 import type { PrismaClient } from "@kararver/db";
 import { createHarness, memoryBackend, prismaBackend, sessionCookie, tokenFrom, WEB_ORIGIN, type Harness } from "./support/harness.ts";
 import { createArgon2Hasher } from "../src/modules/auth/crypto.ts";
+import { rbacSeeds } from "./support/rbac-probe.ts";
+import { OpsStatus } from "@kararver/contracts";
 
 const backend = prismaBackend();
 const json = { origin: WEB_ORIGIN, "content-type": "application/json" };
@@ -57,6 +59,32 @@ async function signUp(h: Harness, adultConfirmed: boolean | undefined) {
     payload: JSON.stringify({ email: account.email, password: account.password }) });
   assert.equal(login.statusCode, 200, login.body);
   return { ...account, id: login.json().data.id as string, cookie: sessionCookie(login.headers["set-cookie"]) };
+}
+
+for (const [required, enforced] of [[true, false], [true, true], [false, true]] as const) {
+  test(`owner ops shows effective legacy participation gate: required=${required}, enforced=${enforced}`, async () => {
+    const h = await createHarness(memoryBackend, { adultDeclarationRequired: required, legacyAdultDeclarationEnforced: enforced });
+    try {
+      const root = await signUp(h, true);
+      const admin = await signUp(h, true);
+      const seeds = rbacSeeds(h);
+      await seeds.setRole(root.id, "SUPER_ADMIN", null);
+      await seeds.setRole(admin.id, "ADMIN", root.id);
+      const getOps = (cookie?: string) => h.app.inject({
+        method: "GET", url: "/v1/admin/ops",
+        headers: { origin: WEB_ORIGIN, ...(cookie ? { cookie } : {}) },
+      });
+      assert.equal((await getOps()).statusCode, 401);
+      assert.equal((await getOps(admin.cookie)).statusCode, 403);
+      const response = await getOps(root.cookie);
+      assert.equal(response.statusCode, 200, response.body);
+      assert.match(String(response.headers["cache-control"]), /no-store/);
+      const data = OpsStatus.parse(response.json().data);
+      assert.equal(data.legacyAdultDeclarationEnforced, required && enforced);
+      const { legacyAdultDeclarationEnforced: _removed, ...older } = data;
+      assert.equal(OpsStatus.parse(older).legacyAdultDeclarationEnforced, null);
+    } finally { await h.close(); }
+  });
 }
 
 describe("eski hesap 18+ öz beyanı (postgres)", { skip: backend ? false : "TEST_DATABASE_URL yok (CI'da çalışır)" }, () => {
