@@ -79,6 +79,8 @@ export type OpsStatusDeps = {
   env: string;
   startedAt: Date;
   now: () => Date;
+  /** Effective legacy participation gate; undefined when not supplied by the caller. */
+  legacyAdultDeclarationEnforced?: boolean;
   /** KV-19 giriş sınırları (`limits.loginFailuresPer*`); kilit sayımı aynı eşiği kullanır. */
   loginLimits?: () => Promise<LoginLimits>;
   /** Acil durum anahtarları (KV-40); verilmezse `switches: null`. */
@@ -112,6 +114,7 @@ export async function buildOpsStatus(deps: OpsStatusDeps) {
 
   return {
     generatedAt: now.toISOString(),
+    legacyAdultDeclarationEnforced: deps.legacyAdultDeclarationEnforced ?? null,
     release: { sha: sha ? sha.slice(0, 12) : null, env: deps.env, startedAt: deps.startedAt.toISOString() },
     components: {
       api: { status: classifyApi(http), uptimeSeconds: Math.max(0, Math.floor((now.getTime() - deps.startedAt.getTime()) / 1000)) },
