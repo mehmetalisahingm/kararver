@@ -15,6 +15,13 @@ export function pgTool(name: "pg_dump" | "pg_restore"): string {
 export function assertRemoteTls(connectionString: string): void {
   const url = new URL(connectionString);
   if (url.protocol !== "postgresql:" && url.protocol !== "postgres:") throw new Error("postgresql:// adresi bekleniyor");
+  // Only the URI authority/path may identify the target. pg and libpq do
+  // not interpret query overrides consistently; a loopback authority must
+  // never be able to turn into a remote connection after this check.
+  if (!url.hostname) throw new Error("PostgreSQL bağlantı adresinde host zorunlu");
+  for (const key of url.searchParams.keys()) {
+    if (key !== "sslmode") throw new Error("PostgreSQL yedek/restore URL sorgusunda yalnız sslmode desteklenir");
+  }
   const sslmode = url.searchParams.get("sslmode");
   // libpq defaults to "prefer", which can silently fall back to plaintext and
   // expose backup/restore credentials and data. Remote DBs must opt in to TLS.
