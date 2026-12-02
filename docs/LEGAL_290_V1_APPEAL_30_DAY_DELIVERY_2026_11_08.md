@@ -4,6 +4,15 @@
 
 **Kapsam:** KararVer V1'in `UNDER_REVIEW → REMOVED` ile reddedilen anketleri. Telif/resmî talepler, KVKK m.11/13 kişisel veri başvuruları, genel yaptırım itirazları ve yargısal haklar **bu 30 günlük ürün kuralıyla sınırlanmaz**. Önceki #290 belgesindeki ürün itirazı için örnek 14 gün burada **V1 ön moderasyon retlerine ilişkin yeni kararla değiştirilmiştir**.
 
+## Entegrasyon kararı önerisi — 2 Aralık 2026 (#339 / #341 / #360)
+
+Güncel aday zincir #353 → #357 → #359 → #360 → #382. Tek kanonik veri modeli olarak `moderation_appeal_windows` tercih edilir. #339'daki `moderation_appeal_notice_receipts` ve #341'deki `moderation_appeal_cases` alternatif modelleri aynı işlev için ikinci bir migration zinciri oluşturmamalı. Bu teknik uzlaştırma önerisi olup bağımsız inceleme ve gerçek izole migration/restore kabulünden önce eski PR'lar kapatılmış veya onaylanmış sayılmaz.
+
+- 30 günlük dosyalama: ilk doğru hesap içi teslim, değişmez tarih, ilk başvuru idempotency, PostgreSQL saati; teslimden önce başvuru reddedilir ve açık pencere gösterilmez.
+- 14 günlük operasyon hedefi: `filed_at + 336 saat`, son 48 saat uyarısı; #360 ADMIN+ salt-okuma kuyruğu ve saatlik toplu worker ölçümü aynı kanonik tablodan beslenir. Gecikme otomatik karar, yayın veya puan işlemi yapmaz.
+- #341'in saf SLA ve bildirim niyeti yardımcıları mevcut zincirde bulunur. Niyet oluşturmak, gerçek kişiye gönderim veya kalıcı dedupe kanıtı değildir. Ayrı yetkili inceleme, güvenli sonuç bildirimi, saklama/restore, rol ve UI kabulü halen açık.
+- Mevcut migration uygulanmış ortamlarda alternatif tabloları otomatik silme, geçmiş değiştirme veya canlı DB işlemi yok. Yeni kurulum ve izole yükseltme kanıtı alınmadan public GO yok.
+
 ## Teslimin nasıl kanıtlandığı
 
 Bugün uygulamada zorunlu `MODERATION_APPLIED` bildirimleri var. Worker bir olaydan bildirim oluşturduğunda `notifications.created_at` alanına **olayın gerçekleştiği tarihi** kopyalıyor. Bu zaman **bildirimin ulaştığı tarih değildir**. Yeni taslak:
