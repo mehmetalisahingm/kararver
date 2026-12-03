@@ -188,7 +188,7 @@ export function createPrismaMfaStore(prisma: PrismaClient, mfaKeys: MfaKeys | st
     /**
      * Onay: kod bekleyen YENİ sırla doğrulanır. Başarısızlıkta yalnız ortak deneme sayacı artar; etkin sır ve kodlar aynı
      * kalır. Başarıda tek transaction: sır değişir (v2), eski kurtarma kodları iptal, yeni kodlar, audit, diğer oturumların
-     * step-up'ları düşer. Satır kilidi eşzamanlı ikinci onayı bekletir; o, temizlenmiş bekleyen alanı görüp reddedilir.
+     * step-up'ları düşer ve diğer oturumlar kapatılır (#291 kararı); işlemi yapan oturum açık kalır. Satır kilidi eşzamanlı ikinci onayı bekletir; o, temizlenmiş bekleyen alanı görüp reddedilir.
      */
     async reenrollConfirm({ userId, sessionId, code, now, requestId }) {
       return prisma.$transaction(async tx => {
@@ -219,8 +219,14 @@ export function createPrismaMfaStore(prisma: PrismaClient, mfaKeys: MfaKeys | st
         const stepups = await tx.$executeRaw`UPDATE session_mfa_stepups SET consumed_at = ${now}::timestamptz
           WHERE consumed_at IS NULL AND session_id <> ${sessionId}::uuid
             AND session_id IN (SELECT id FROM sessions WHERE user_id = ${userId}::uuid)`;
+        // Owner kararı (#291, 2 Aralık 2026): başarılı yenilemede diğer açık oturumlar kapatılır. İşlemi yapan oturum
+        // (taze, step-up'lı, yeni sırrı kanıtlamış) açık kalır. Aynı transaction: yarım kalırsa hiçbir oturum kapanmaz.
+        const sessions = await tx.session.updateMany({
+          where: { userId, revokedAt: null, id: { not: sessionId } }, data: { revokedAt: now },
+        });
         await audit(tx, userId, "reenroll", now, requestId, {
           cipherVersion: 2, recoveryCodesIssued: recoveryCodes.length, recoveryCodesRevoked: revoked.count, stepupsRevoked: stepups,
+          sessionsRevoked: sessions.count,
         });
         return { kind: "reenrolled" as const, recoveryCodes };
       });

@@ -6,6 +6,6 @@ export function authenticatorChangedMail(webUrl: string, to: string): Mail {
   return {
     to,
     subject: "KararVer — iki adımlı doğrulayıcın değiştirildi",
-    text: `Merhaba,\n\nKararVer hesabının iki adımlı doğrulayıcısı yenilendi: eski doğrulayıcı uygulaması ve eski kurtarma kodların artık geçmiyor.\n\nBunu sen yaptıysan bir şey yapmana gerek yok.\n\nSen yapmadıysan hemen şifreni değiştir ve destek ile iletişime geç:\n${webUrl}/sifremi-unuttum`,
+    text: `Merhaba,\n\nKararVer hesabının iki adımlı doğrulayıcısı yenilendi: eski doğrulayıcı uygulaması ve eski kurtarma kodların artık geçmiyor. Güvenliğin için diğer cihazlardaki açık oturumların kapatıldı.\n\nBunu sen yaptıysan bir şey yapmana gerek yok.\n\nSen yapmadıysan hemen şifreni değiştir ve destek ile iletişime geç:\n${webUrl}/sifremi-unuttum`,
   };
 }

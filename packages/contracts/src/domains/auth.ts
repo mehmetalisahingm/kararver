@@ -255,7 +255,7 @@ export const authEndpoints = [
     errors: ["FORBIDDEN"], idempotency: "none", cache: "private",
     notes: [
       "Kod YENİ sırla üretilmiş olmalı ve başlatan oturumdan gelmeli. Yanlış kodda hiçbir şey değişmez; eski sır çalışmaya devam eder (deneme sayacı ortaktır).",
-      "Tek transaction: yeni sır v2 yazılır, eski kurtarma kodlarının hepsi iptal edilir, 10 yeni kod üretilir, audit yazılır ve diğer oturumların step-up'ları düşürülür. Eşzamanlı iki onaydan yalnız biri kazanır.",
+      "Tek transaction: yeni sır v2 yazılır, eski kurtarma kodlarının hepsi iptal edilir, 10 yeni kod üretilir, audit yazılır, diğer oturumların step-up'ları düşürülür ve diğer açık oturumlar kapatılır (işlemi yapan oturum açık kalır; #291 kararı, 2 Aralık 2026). Eşzamanlı iki onaydan yalnız biri kazanır.",
       "Başarılı onaydan sonra hesabın kayıtlı e-postasına \"doğrulayıcın değiştirildi\" bildirimi gider (sır/kod içermez; gönderim hatası yenilemeyi geri almaz).",
     ],
   }),

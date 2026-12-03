@@ -69,7 +69,7 @@ const FEED_PROPOSAL = (value: number) =>
  */
 const RATE_SOURCE = "docs/KV-19_RATE_LIMIT.md \"Değerler\": Mehmet onayı, #21 (2026-10-08; PR #152 tablosu referans)";
 /** #373 (Utku) P1 düzeltmesi: güvenlik sınırı, Mehmet onayından önce de açık olmalı; değer onay bekliyor. */
-const MFA_REAUTH_SOURCE = "docs/KV-19_RATE_LIMIT.md: Faruk önerisi, #373 (2026-11-14); Mehmet onayı bekliyor";
+const MFA_REAUTH_SOURCE = "docs/KV-19_RATE_LIMIT.md: Faruk önerisi, #373 (2026-11-14); Mehmet onayı 2026-12-02 (#291, #54)";
 
 /** Varsayılanı resmî kaynakta olan, public olmayan mantıksal ayar. */
 const boolSetting = (description: string, value: boolean, source: string): SettingDefinition => ({

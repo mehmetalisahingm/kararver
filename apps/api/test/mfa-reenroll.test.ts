@@ -165,7 +165,15 @@ suite("#180/#291 doğrulayıcı yenileme (PostgreSQL)", () => {
     assert.equal(await h.prisma!.mfaRecoveryCode.count({ where: { userId, revokedAt: null, usedAt: null } }), 10);
     assert.equal(await h.prisma!.mfaRecoveryCode.count({ where: { userId, revokedAt: { not: null } } }), 10);
     assert.equal(await h.prisma!.userMfaCredential.count({ where: { userId } }), 1, "MFA kaydı silinmez");
-    assert.equal((await request("GET", "/me/mfa", undefined, other)).json().data.stepUpExpiresAt, null, "diğer oturumun step-up'ı düştü");
+    // #291 kararı (2 Aralık 2026): diğer açık oturum kapatıldı, işlemi yapan oturum açık.
+    assert.equal((await request("GET", "/me", undefined, other)).statusCode, 401, "diğer oturum kapatıldı");
+    assert.equal((await request("GET", "/me/mfa", undefined, other)).statusCode, 401);
+    assert.equal((await request("GET", "/me", undefined, cookie)).statusCode, 200, "işlemi yapan oturum açık");
+    assert.equal(await h.prisma!.session.count({ where: { userId, revokedAt: null } }), 1);
+    assert.equal(await h.prisma!.session.count({ where: { userId, revokedAt: { not: null } } }), 1);
+    // Kapatılan oturumun step-up'ı da tüketildi (oturum yeniden açılamaz; kayıt yalnız savunma derinliği).
+    assert.equal(await h.prisma!.sessionMfaStepup.count({ where: { session: { userId, revokedAt: { not: null } }, consumedAt: null } }), 0);
+    other = await login(); // sonraki testler için yeni ikinci oturum
   });
 
   test("onaydan sonra eski sır ve eski kurtarma kodları geçmez, yenileri geçer", async () => {
@@ -188,7 +196,7 @@ suite("#180/#291 doğrulayıcı yenileme (PostgreSQL)", () => {
     assert.ok(ops.includes("reenroll_begin"));
     assert.equal(ops.filter(o => o === "reenroll").length, 1, "eşzamanlı onayda tek kayıt");
     const done = audit.find(a => a.operation === "reenroll")!;
-    assert.deepEqual(done.after, { cipherVersion: 2, recoveryCodesIssued: 10, recoveryCodesRevoked: 10, stepupsRevoked: 1 });
+    assert.deepEqual(done.after, { cipherVersion: 2, recoveryCodesIssued: 10, recoveryCodesRevoked: 10, stepupsRevoked: 1, sessionsRevoked: 1 });
     const text = JSON.stringify(audit);
     const c = await credential();
     for (const value of [...secrets, ...oldCodes, ...newCodes, Buffer.from(c.secretCipher).toString("hex"), Buffer.from(c.secretCipher).toString("base64")])
