@@ -70,6 +70,11 @@ export type ActionRule = {
   requires?: readonly (keyof ResourceContext)[];
   /** true: kişinin kendi verisi üzerindeki hak (ör. e-posta düzeltme); 18+ beyanı olmadan da açık kalır (#289). */
   dataRight?: true;
+  /**
+   * true: `user` düzeyinde de 18+ öz beyanı ister (karar 54A, 2 Aralık 2026: beğeni, takip, topluluğa katılma).
+   * Geri alma (beğeniyi/takibi kaldırma, topluluktan ayrılma), şikâyet ve veri hakları bu bayrağı taşımaz.
+   */
+  adultDeclaration?: true;
 };
 
 const rule = (level: Auth, summary: string, extra: Omit<ActionRule, "level" | "summary"> = {}): ActionRule =>
@@ -96,15 +101,17 @@ export const actions = Object.freeze({
   "account.emailChange.confirm": rule("public", "E-posta değişimi bağlantısını onaylama/reddetme (yetki token'dır)"),
   "account.mfa": rule("user", "Kendi doğrulayıcı kurulumu, yeniden doğrulama ve kurtarma"),
   "account.adult.declare": rule("user", "Eski hesapta 18+ öz beyanı verme (#289, karar 54A)"),
-  "reaction.set": rule("user", "Beğeni/dislike ekle/kaldır"),
+  "reaction.set": rule("user", "Beğeni/dislike ekle (18+ öz beyanı gerekir, 54A)", { adultDeclaration: true }),
+  "reaction.unset": rule("user", "Beğeni/dislike kaldır (beyan olmadan da açık)"),
   "bookmark.set": rule("user", "Kaydet/kaldır"),
   "bookmark.read": rule("user", "Kaydedilenler"),
-  "follow.set": rule("user", "Takip et/bırak"),
+  "follow.set": rule("user", "Takip et (18+ öz beyanı gerekir, 54A)", { adultDeclaration: true }),
+  "follow.unset": rule("user", "Takibi bırak (beyan olmadan da açık)"),
   "interests.read": rule("user", "İlgi alanlarını okuma"),
   "interests.set": rule("user", "İlgi alanlarını ayarlama"),
   "points.read": rule("user", "Puan bakiyesi ve hareketleri"),
   "report.create": rule("user", "Rapor oluşturma"),
-  "community.join": rule("user", "Topluluğa katılma"),
+  "community.join": rule("user", "Topluluğa katılma (18+ öz beyanı gerekir, 54A)", { adultDeclaration: true }),
   "community.request.create": rule("user", "Topluluk başvurusu oluşturma"),
   "community.request.read": rule("user", "Kendi topluluk başvurularını okuma"),
   "community.leave": rule("user", "Topluluktan ayrılma"),
@@ -253,7 +260,7 @@ export const endpointPermissions: Readonly<Record<string, ActionId>> = Object.fr
   "polls.addenda.create": "poll.addendum.create",
   "votes.put": "vote.cast",
   "reactions.poll.put": "reaction.set",
-  "reactions.poll.delete": "reaction.set",
+  "reactions.poll.delete": "reaction.unset",
   "polls.history": "content.read",
 
   "comments.list": "content.read",
@@ -262,7 +269,7 @@ export const endpointPermissions: Readonly<Record<string, ActionId>> = Object.fr
   "comments.update": "comment.update",
   "comments.delete": "comment.delete",
   "reactions.comment.put": "reaction.set",
-  "reactions.comment.delete": "reaction.set",
+  "reactions.comment.delete": "reaction.unset",
 
   "feed.list": "content.read",
   "search.query": "content.read",
@@ -276,7 +283,7 @@ export const endpointPermissions: Readonly<Record<string, ActionId>> = Object.fr
   "bookmarks.delete": "bookmark.set",
   "bookmarks.list": "bookmark.read",
   "follows.put": "follow.set",
-  "follows.delete": "follow.set",
+  "follows.delete": "follow.unset",
   "decisions.get": "content.read",
   "decisions.put": "decision.set",
   "interests.get": "interests.read",
@@ -524,7 +531,7 @@ function decide(actor: TrustedActor | null, r: ActionRule, resource: ResourceCon
     return deny("ACCOUNT_RESTRICTED", "Hesap askıda veya yasaklı");
   }
   if (r.level === "verified" && !actor.emailVerified) return deny("EMAIL_NOT_VERIFIED", "E-posta doğrulanmamış");
-  if (r.level === "verified" && !r.dataRight && actor.adultDeclared === false) {
+  if ((r.level === "verified" || r.adultDeclaration) && !r.dataRight && actor.adultDeclared === false) {
     return deny("ADULT_DECLARATION_REQUIRED", "18+ öz beyanı yok");
   }
   if (resource) {

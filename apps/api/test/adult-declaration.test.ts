@@ -175,6 +175,47 @@ describe("eski hesap 18+ öz beyanı (postgres)", { skip: backend ? false : "TES
     assert.equal(await db.vote.count({ where: { userId: legacy.id } }), 1);
   });
 
+  test("54A: beyansız eski hesapta beğeni, takip ve topluluğa katılma 403; kaldırma, ayrılma ve şikâyet açık", async () => {
+    const owner = await signUp(h, true);
+    const legacy = await signUp(h, true);
+    const poll = await db.poll.create({
+      data: {
+        authorId: owner.id, categoryId, publicId: randomUUID().replaceAll("-", "").slice(0, 12), slug: "beyan-54a", title: "54A anketi",
+        closesAt: new Date("2031-01-01T00:00:00Z"), options: { create: [{ position: 0, label: "Evet" }, { position: 1, label: "Hayır" }] },
+      },
+      select: { id: true },
+    });
+    const community = await db.community.create({ data: { slug: `a54-${randomUUID().slice(0, 8)}`, name: "54A topluluğu", createdById: owner.id, memberCount: 1 } });
+    const del = (url: string) => h.app.inject({ method: "DELETE", url, headers: { origin: json.origin, cookie: legacy.cookie, "idempotency-key": randomUUID() } });
+
+    // Kural öncesinden kalan katılım: beyan alınmadan önce verilmiş tepki, takip ve üyelik (beyan kaydı sonra silinir).
+    assert.ok([200, 201].includes((await send("PUT", `/v1/polls/${poll.id}/reaction`, legacy.cookie, { value: "LIKE" })).statusCode));
+    assert.ok([200, 201].includes((await send("PUT", `/v1/polls/${poll.id}/follow`, legacy.cookie)).statusCode));
+    assert.ok([200, 201].includes((await send("PUT", `/v1/communities/${community.id}/membership`, legacy.cookie)).statusCode));
+    await db.user.update({ where: { id: legacy.id }, data: { adultDeclaredAt: null } });
+
+    const blocked = [
+      await send("PUT", `/v1/polls/${poll.id}/reaction`, legacy.cookie, { value: "DISLIKE" }),
+      await send("PUT", `/v1/polls/${poll.id}/follow`, legacy.cookie),
+      await send("PUT", `/v1/communities/${community.id}/membership`, legacy.cookie),
+    ];
+    for (const r of blocked) {
+      assert.equal(r.statusCode, 403, r.body);
+      assert.equal(r.json().error.code, "ADULT_DECLARATION_REQUIRED");
+    }
+    assert.equal((await db.pollReaction.findFirstOrThrow({ where: { pollId: poll.id, userId: legacy.id } })).value, "LIKE", "403 tepkiyi değiştirmez");
+
+    // Geri alma ve şikâyet beyan istemez.
+    for (const url of [`/v1/polls/${poll.id}/reaction`, `/v1/polls/${poll.id}/follow`, `/v1/communities/${community.id}/membership`]) {
+      const r = await del(url);
+      assert.ok(r.statusCode < 400, `${url}: ${r.statusCode} ${r.body}`);
+    }
+    assert.equal(await db.pollReaction.count({ where: { pollId: poll.id, userId: legacy.id } }), 0);
+    assert.equal(await db.communityMembership.count({ where: { communityId: community.id, userId: legacy.id } }), 0);
+    const report = await send("POST", "/v1/reports", legacy.cookie, { target: { type: "POLL", id: poll.id }, reason: "SPAM" });
+    assert.equal(report.statusCode, 202, report.body);
+  });
+
   test("beyan uç noktası oturum ister", async () => {
     const r = await h.app.inject({ method: "POST", url: "/v1/me/adult-declaration", headers: json, payload: JSON.stringify({ adultConfirmed: true }) });
     assert.equal(r.statusCode, 401);
