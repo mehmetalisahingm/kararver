@@ -132,7 +132,7 @@ Render Free 15 dk trafiksizlikte uyuduğu için worker içindeki `BACKUP_ENABLED
 - `ops/private-backup-repo/workflows/`: private repoya kopyalanacak **şablonlar**. `.github` dışında oldukları için public repoda çalışmazlar.
 
 **Private repodaki iş (`nightly-backup.yml`, her gece UTC 00:30, elle tetikleme yalnız Mehmet ve Faruk):**
-0. Repo `private` değilse ilk adım FAIL olur. Kod public KararVer reposundan, `vars.KARARVER_REF` (varsayılan `main`) ile token'sız alınır.
+0. Repo `private` değilse ilk adım FAIL olur. Kod public KararVer reposundan token'sız alınır. `vars.KARARVER_REF` **zorunlu** ve **onaylı 40 haneli commit SHA'sı** olmalı; dal ya da etiket adı verilirse ya da değer boşsa iş FAIL olur. Böylece DB secret'ını taşıyan iş, main'e sonradan giren koda kendiliğinden geçmez. SHA yalnız incelemeden sonra, Mehmet ya da Faruk tarafından güncellenir. Şablondaki action'lar da commit SHA ile sabitlenmiştir; `backup-validate.yml` bu iki kuralı denetler.
 1. **Tek döküm, doğrulanmış:** `db:backup --no-record` (`pg_dump` 18, tutarlı snapshot + manifest). **Aynı dosya** runner'da **ayrı, temiz bir PostgreSQL 18**'e `db:restore` ile geri yüklenir (52 migration + 6/6 tutarlılık).
 2. **Şifreleme:** `scheduled-backup.ts`, `BACKUP_FROM_FILE` ile aynı dökümü şifreler; sha256 manifestle eşleşmezse durur. Manifest de şifrelenir (`BACKUP_ENCRYPT_MANIFEST=true`). Zarf şifrelemesi RSA-OAEP + AES-256-GCM. Düz döküm hemen silinir.
 3. **Saklama:** Yalnız `.enc` dosyaları (`<ad>.dump.enc`, `<ad>.dump.manifest.json.enc`) **30 gün** saklanan private artifact olur. Artifact'ta `.enc` dışında dosya olmadığı denetlenir.
@@ -144,7 +144,7 @@ Render Free 15 dk trafiksizlikte uyuduğu için worker içindeki `BACKUP_ENABLED
 **Kurulum (Mehmet; hiçbir değer issue'ya yazılmaz):**
 1. Ayrı **private** repo aç (ör. `kararver-backups`). Erişim yalnız Mehmet + Faruk. Repo boş kalabilir; yalnız `.github/workflows/` altına iki şablon kopyalanır.
 2. **Kota kapısı:** GitHub Free'de private repo için aylık 2.000 Actions dakikası ve 500 MB artifact/paket deposu dahil. Tahmin: ~6 dk × 30 gece ≈ 180 dk; ~7 MB × 2 dosya × 30 gün ≈ 210 MB (öngörü; gerçek boyut/kota ölçülmeli). Settings → Billing'de harcama limitinin **0 $** olduğu, kart ya da otomatik aşım faturası olmadığı doğrulanmalı. Aşımda iş durur, ücret çıkmaz; freshness alarmı bunu gösterir.
-3. Private repoda secret `STAGING_BACKUP_DATABASE_URL` (Neon **doğrudan** adres; en az yetki: tablolara okuma + yalnız `ops_backup_runs`'a ekleme) ve değişken `BACKUP_PUBLIC_KEY` (RSA ≥ 3072 bit açık anahtar).
+3. Private repoda secret `STAGING_BACKUP_DATABASE_URL` (Neon **doğrudan** adres; en az yetki: tablolara okuma + yalnız `ops_backup_runs`'a ekleme), değişken `BACKUP_PUBLIC_KEY` (RSA ≥ 3072 bit açık anahtar) ve değişken `KARARVER_REF` (onaylı main commit'inin 40 haneli SHA'sı). Adresin sorgu kısmında **yalnız** `sslmode=require` (ya da `verify-full`) bulunur. Neon panelinden kopyalanan adresteki `channel_binding=require` gibi diğer parametreler silinir; aksi hâlde #412 kapısı yedeği bağlantı kurmadan durdurur.
 4. **Özel anahtar:** iki sahip (öneri Mehmet + Faruk), şifre yöneticisinde ve çevrimdışı. Repoya, Actions'a, issue'ya **asla** girmez; MFA anahtarıyla (#300) aynı yerde saklanmaz; sahiplerden biri değişirse yeni anahtar çifti üretilir.
 5. İlk koşu elle tetiklenir. Faruk artifact'ı indirip çözer, temiz PG 18'e restore eder ve yalnız sayılarla #186'ya yazar.
 

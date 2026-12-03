@@ -11,9 +11,14 @@ name: Nightly encrypted backup
 # Kurulum ve kapılar: mehmetalisahingm/kararver docs/KV-48_BACKUP_RESTORE.md "Zamanlanmış yedek: private repo".
 #
 # Gerekenler (bu private repoda; değerler hiçbir issue'ya yazılmaz):
-#   secrets.STAGING_BACKUP_DATABASE_URL  Neon DOĞRUDAN (pooler olmayan) adres; okuma + ops_backup_runs ekleme rolü
+#   secrets.STAGING_BACKUP_DATABASE_URL  Neon DOĞRUDAN (pooler olmayan) adres; okuma + ops_backup_runs ekleme rolü.
+#                                        Sorguda YALNIZ sslmode=require|verify-full olabilir (#412). Neon'un eklediği
+#                                        channel_binding gibi diğer parametreler silinmeli; yoksa yedek FAIL olur.
 #   vars.BACKUP_PUBLIC_KEY               RSA (≥ 3072 bit) açık anahtar, PEM
-#   vars.KARARVER_REF                    isteğe bağlı: kodun alınacağı ref (varsayılan main; tercihen onaylı SHA)
+#   vars.KARARVER_REF                    ZORUNLU: kodun alınacağı ONAYLI 40 haneli commit SHA'sı. Dal/etiket adı FAIL
+#                                        olur: secret'lı bu iş main'e sonradan giren koda kendiliğinden geçmez.
+#                                        SHA yalnız inceleme sonrası owner/ops onayıyla güncellenir (#311 Utku P2).
+# Action'lar da commit SHA ile sabit (sürüm yorumda); etiket kaydırılsa da çalışan kod değişmez.
 on:
   schedule:
     - cron: '30 0 * * *'
@@ -61,6 +66,7 @@ jobs:
         env:
           HAS_DB: ${{ secrets.STAGING_BACKUP_DATABASE_URL != '' }}
           HAS_KEY: ${{ vars.BACKUP_PUBLIC_KEY != '' }}
+          KARARVER_REF: ${{ vars.KARARVER_REF }}
         run: |
           # runner bağlamı iş seviyesindeki env'de kullanılamaz; klasörler burada tanımlanır.
           { echo "WORK=$RUNNER_TEMP/backup"; echo "OUT=$RUNNER_TEMP/out"; } >> "$GITHUB_ENV"
@@ -68,16 +74,21 @@ jobs:
             echo "::error::STAGING_BACKUP_DATABASE_URL secret'ı ya da BACKUP_PUBLIC_KEY değişkeni yok: YEDEK ALINMADI."
             exit 1
           fi
+          # Secret'lı iş yalnız onaylı, değişmez bir commit'i çalıştırır (dal/etiket ve varsayılan yok).
+          if ! printf '%s' "$KARARVER_REF" | grep -Eqx '[0-9a-f]{40}'; then
+            echo "::error::KARARVER_REF onaylı 40 haneli commit SHA'sı olmalı (dal/etiket kabul edilmez): YEDEK ALINMADI."
+            exit 1
+          fi
       # Kod public KararVer reposundan okunur (token gerekmez); secret'lar yalnız bu private repoda.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ vars.KARARVER_REPOSITORY || 'mehmetalisahingm/kararver' }}
-          ref: ${{ vars.KARARVER_REF || 'main' }}
+          ref: ${{ vars.KARARVER_REF }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - name: Bağımlılıklar (yalnız db + worker)
         run: pnpm install --frozen-lockfile --filter "@kararver/db..." --filter "@kararver/worker..."
       - name: PostgreSQL 18 istemcisi (resmî PGDG)
@@ -143,7 +154,7 @@ jobs:
           find "$OUT" -type f -name '*.manifest.json.enc' | grep -q .
           find "$OUT" -type f -printf '%f\n'
       - name: 3) Artifact (30 gün)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kararver-db-staging-${{ github.run_id }}
           path: ${{ runner.temp }}/out

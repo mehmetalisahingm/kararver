@@ -44,6 +44,14 @@ jobs:
           grep -q 'visibility" != "private"' ops/private-backup-repo/workflows/backup-freshness.yml
           grep -q 'B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8' ops/private-backup-repo/workflows/nightly-backup.yml
           grep -Fq '[ "$n" -ne 1 ]' ops/private-backup-repo/workflows/nightly-backup.yml
+          # Secret'lı iş yalnız onaylı commit SHA'sını çalıştırır: main'e varsayılan yok, action'lar SHA ile sabit.
+          grep -Fq "grep -Eqx '[0-9a-f]{40}'" ops/private-backup-repo/workflows/nightly-backup.yml
+          if grep -nE "KARARVER_REF *\|\|" ops/private-backup-repo/workflows/nightly-backup.yml; then
+            echo "::error::Private şablonda KARARVER_REF için varsayılan ref olmamalı (#311)."; exit 1
+          fi
+          if grep -nE 'uses: *[^ #]+@' ops/private-backup-repo/workflows/*.yml | grep -vE '@[0-9a-f]{40}( |$)'; then
+            echo "::error::Private şablondaki action'lar 40 haneli commit SHA'sıyla sabitlenmeli (#311)."; exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
