@@ -48,9 +48,15 @@ const SENSITIVE_CONTEXT = /\b(?:siyas\w*|politik\w*|politic\w*|parti(?!kul)\w*|a
 // Broad subject-only questions (e.g. cancer research funding) stay publishable.
 const DIRECT_PERSONAL_QUESTION = /\b(?:are you|do you|did you|have you|what is your|your|kendin(?:i|izi|e|ize)|kendim(?:i)?|hangisisin|hangisiniz|durumun|durumunuz|sen(?:in|i|de|den)?|siz(?:in|i|den)?|misin|misiniz|musun|musunuz|musun|m[ıi]s[ıi]n|destekliyor(?:sun|sunuz)|gider\s+misin|goru(?:yor|r)\s+musun|kullaniyor\s+musun|oldun\s+mu|yattin\s+mi|gordun\s+mu|gordunuz\s+mu|yaptirdin\s+mi|yaptirdiniz\s+mi|kaldin\s+mi|kaldiniz\s+mi|bozuklugun(?:uz)?|(?:var|aldin|aldiniz)\s+mi|testin(?:iz)?|tahlilin(?:iz)?|sonucun(?:uz)?|tanin(?:iz)?|teshisin(?:iz)?|raporun(?:uz)?|hastaligin(?:iz)?|alerjin(?:iz)?|ne\s+dedin|inaniyor\s+musun)\b/;
 const ADDITIONAL_SENSITIVE_CATEGORIES = /\b(?:christian\w*|atheist\w*|jewish|buddhis\w*|budist\w*|suryani\w*|hristiyan\w*|ateist\w*|yahudi\w*|hindu\w*|god|believe|kilise\w*|sinagog\w*|cemevi\w*|tesettur\w*|kanser\w*|cancer\w*|insulin\w*|epilep\w*|bipolar\w*|sizofren\w*|kemoterapi\w*|pregnan\w*|disab(?:led|ility)|alerji\w*|allerg\w*|astim\w*|asthma\w*|tuberkuloz\w*|tubercul\w*|verem\w*|hpv|hepatit\w*|hepatitis\w*|migren\w*|migraine\w*|anemi\w*|anemia\w*|kronik\s+(?:hastalik|rahatsizlik)\w*|chronic\s+(?:illness|condition|disease)\w*|tibbi\s+(?:tani|teshis|test|rapor)\w*|medical\s+(?:diagnos|condition|test|record)\w*|multiple sclerosis|tedavi\w*|antidepresan\w*|ameliyat\w*|engelli\w*|hamile\w*|kurtaj\w*|trans(?:gender)?|queer|sexual orientation|heteroseksuel\w*|aseksuel\w*|escinsel\w*|ermeni\w*|cerkez\w*|gurcu\w*|roman(?:lar)?|bosnak\w*|rum|zaza\w*|laz|hapis|cezaevi\w*|mahkum\w*|convict\w*|crime|criminal record|prison\w*|union member|muhalefet\w*|iktidar\w*|hukumet\w*|sagci\w*|solcu\w*|milliyetci\w*|democrat\w*|referandum\w*|cumhurbaskan\w*)\b/;
+// Broaden uncertain health/religion/ethnicity context without blocking neutral policy topics.
+const EXTENDED_SENSITIVE_CONTEXT = /\b(?:ms|tansiyon\w*|hipertansiyon\w*|psikolog\w*|terapi\w*|dusuk|regl\w*|adet dongu\w*|ilac\w*|prescription\w*|medication\w*|gey|alevi\w*|sunni\w*|mezhebin\w*|kurdum|kurduz|turkum|turkuz)\b/;
+const EXTENDED_PERSONAL_QUESTION = /\b(?:yaptin mi|yaptiniz mi|duzenli mi|duzensiz mi|kullaniyor(?:sun|sunuz)|gitti(?:n|niz) mi|gidiyor mu(?:sun|sunuz)|tani(?:si|sin|siniz)? aldi(?:n|niz) mi|have you ever|are you taking|do you take)\b/;
+// Explicit first-person identity options are uncertain even with a neutral title.
+const SELF_DISCLOSURE_CONTEXT = /^(?:(?:ben )?(?:kurdum|kurduz|turkum|turkuz|aleviyim|aleviyiz|sunniyim|sunniyiz|muslumanim|ateistim|geyim|gayim|lezbiyenim)|kendimi (?:alevi|sunni|kurt|turk|gey|gay|lezbiyen|musluman|ateist) (?:olarak (?:goruyorum|tanimliyorum)|hissediyorum))$/;
 const PERSONALLY_SENSITIVE = (text: string) => {
   const value = normalized(text);
-  return DIRECT_PERSONAL_QUESTION.test(value) && ADDITIONAL_SENSITIVE_CATEGORIES.test(value);
+  return (DIRECT_PERSONAL_QUESTION.test(value) || EXTENDED_PERSONAL_QUESTION.test(value)) &&
+    (ADDITIONAL_SENSITIVE_CATEGORIES.test(value) || EXTENDED_SENSITIVE_CONTEXT.test(value));
 };
 const LINK = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|com\.tr|io|app|site|xyz)\b)/i;
 
@@ -73,6 +79,7 @@ export function screenV1Publication(input: ReviewInput): ReviewDecision {
   // and addenda. Evaluate the complete context in addition to each field.
   if (detectSensitiveSurvey(input) !== null ||
       parts.some(text => SENSITIVE_CONTEXT.test(normalized(text)) || PERSONALLY_SENSITIVE(text)) ||
+      (input.options ?? []).some(option => SELF_DISCLOSURE_CONTEXT.test(normalized(option.label))) ||
       PERSONALLY_SENSITIVE(parts.join(" "))) signals.push("POSSIBLE_SENSITIVE_CONTEXT");
   return signals.length ? { action: "REVIEW", signals } : { action: "PUBLISH", signals: [] };
 }
