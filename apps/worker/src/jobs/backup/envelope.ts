@@ -37,7 +37,7 @@ export async function encryptFile(source: string, target: string, publicKeyPem: 
   await new Promise<void>((resolve, reject) => out.end(cipher.getAuthTag(), (err?: Error | null) => (err ? reject(err) : resolve())));
 }
 
-export async function decryptFile(source: string, target: string, privateKeyPem: string): Promise<void> {
+export async function decryptFile(source: string, target: string, privateKeyPem: string, passphrase?: Buffer): Promise<void> {
   const size = (await stat(source)).size;
   const fh = await open(source, "r");
   let headerEnd: number;
@@ -66,7 +66,7 @@ export async function decryptFile(source: string, target: string, privateKeyPem:
     await fh.close();
   }
   const dataKey = privateDecrypt(
-    { key: createPrivateKey(privateKeyPem), padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+    { key: createPrivateKey({ key: privateKeyPem, format: "pem", passphrase }), padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
     Buffer.from(header.wrappedKey, "base64"),
   );
   const decipher = createDecipheriv("aes-256-gcm", dataKey, Buffer.from(header.iv, "base64"));
