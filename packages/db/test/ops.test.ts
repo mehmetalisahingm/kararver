@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { backup } from "../ops/backup.ts";
+import { backup, recordBackupRun, type Manifest } from "../ops/backup.ts";
 import { approval, checkMigrations, CUTOFF, findDestructive, transactional } from "../ops/check-migrations.ts";
 import { pgEnv, pgTool, redact, withDatabase } from "../ops/pg-tools.ts";
 import { restore } from "../ops/restore.ts";
@@ -149,6 +149,66 @@ describe("durum karşılaştırması ve bağlantı", () => {
       assert.notEqual(normalizeConstraint(changed), normalizeConstraint(created));
     }
     assert.notEqual(normalizeConstraint("t.c CHECK ((a)::text = 'x' AND b > 0)"), normalizeConstraint("t.c CHECK ((a)::text = 'x' OR b > 0)"));
+  });
+
+  test("uzak yedek/restore PostgreSQL bağlantısı TLS olmadan fail-closed olur", () => {
+    const base = "postgresql://backup@db.example:5432/kararver";
+    for (const url of [
+      base,
+      ...["disable", "allow", "prefer"].map(mode => base + "?sslmode=" + mode),
+    ]) {
+      assert.throws(() => pgEnv(url), /sslmode=require\|verify-ca\|verify-full/, url);
+    }
+    for (const mode of ["require", "verify-ca", "verify-full"]) {
+      assert.equal(pgEnv(base + "?sslmode=" + mode).PGSSLMODE, mode);
+    }
+    // The isolated local PostgreSQL test/restore environment does not require TLS.
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+      assert.equal(pgEnv(`postgresql://backup@${host}:5432/kararver_restore`).PGHOST, host);
+    }
+  });
+
+  test("TLS kapısı URL sorgusuyla bağlantı hedefinin değişmesini ağdan önce reddeder", async () => {
+    const base = "postgresql://backup@localhost:5432/kararver_restore";
+    const urls = [
+      base + "?host=db.example&sslmode=disable",
+      base + "?host=db.example&sslmode=require",
+      base + "?%68ost=db.example&sslmode=disable",
+      base + "?hostaddr=192.0.2.1",
+      base + "?port=6543",
+      base + "?dbname=another",
+      base + "?sslmode=require&ssl=false",
+    ];
+    const invalidQuery = /yalnız sslmode desteklenir/;
+    const dir = await mkdtemp(path.join(os.tmpdir(), "kv48-target-"));
+    const missing = path.join(dir, "must-not-exist");
+    try {
+      for (const url of urls) {
+        assert.throws(() => pgEnv(url), invalidQuery);
+        await assert.rejects(backup(url, missing), invalidQuery);
+        await assert.rejects(restore(path.join(missing, "absent.dump"), url), invalidQuery);
+        await assert.rejects(recordBackupRun(url, {} as Manifest, "local"), invalidQuery);
+      }
+      await assert.rejects(readFile(missing), { code: "ENOENT" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("TLS kapısı yedek/restore bağlantısı ve dosya işlemlerinden önce çalışır", async () => {
+    const url = "postgresql://backup@db.invalid:5432/kararver";
+    const dir = await mkdtemp(path.join(os.tmpdir(), "kv48-tls-"));
+    const missing = path.join(dir, "must-not-exist");
+    const tlsError = /sslmode=require\|verify-ca\|verify-full/;
+    try {
+      await assert.rejects(backup(url, missing), tlsError);
+      await assert.rejects(restore(path.join(missing, "absent.dump"), url), tlsError);
+      await assert.rejects(recordBackupRun(url, {} as Manifest, "local"), tlsError);
+      await assert.rejects(readFile(missing), { code: "ENOENT" });
+      assert.throws(() => pgEnv(url + "?sslmode=require&sslmode=disable"), /sslmode yalnız bir kez/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   test("parola ortam değişkeniyle geçer, loglarda gizlenir", () => {
