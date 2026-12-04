@@ -93,7 +93,7 @@ const POLITICAL_SELF_ANSWER = new RegExp("^(?:(?:ben )?" + PARTY_LABEL + " (?:li
 // First-person labels are disclosures even if the question itself is neutral.
 const SELF_DISCLOSURE_ANSWERS: ReadonlyArray<{ category: SensitiveRisk["category"]; pattern: RegExp }> = [
   { category: "belief", pattern: /^(?:(?:ben )?(?:aleviyim|sunniyim|muslumanim|ateistim|deistim|hristiyanim|yahudiyim|agnostigim)|kendimi (?:alevi|sunni|musluman|ateist|deist|hristiyan|yahudi|agnostik) hissediyorum)$/ },
-  { category: "ethnicity", pattern: /^(?:(?:ben )?(?:kurdum|turkum|arabim|lazim|cerkezim|romanim)|kendimi (?:kurt|turk|arap|laz|cerkez|roman) hissediyorum)$/ },
+  { category: "ethnicity", pattern: /^(?:(?:ben )?(?:turkum|arabim|cerkezim)|ben (?:kurdum|lazim|romanim)|kendimi (?:kurt|turk|arap|laz|cerkez|roman) hissediyorum)$/ },
 ];
 
 const PERSONAL_CHOICE_PROMPT = /\b(?:hangisisin|hangisiniz|hangi gruptasin|hangi gruptasiniz|hangisini tercih edersin|hangisini secersin|hangisini tercih ediyorsun|hangi gruba aitsin|sana yakin olan grubu sec|kendini|kendinizi|kendine|kendinize|senin|sizin|sen hangi|siz hangi|sende|kime oy verirsin|hangi dine mensupsun)\b/;
