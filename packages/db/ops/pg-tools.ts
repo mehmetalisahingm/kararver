@@ -71,6 +71,8 @@ export function pgChildEnv(connectionString: string, parent: NodeJS.ProcessEnv =
 }
 
 /** Hedef adresi aynı sunucuda başka bir veritabanına çevirir (CREATE DATABASE için ör. "postgres"). */
+export const ISOLATED_COPY_MARKER = "kararver:isolated-copy";
+
 export function withDatabase(connectionString: string, database: string): string {
   const url = new URL(connectionString);
   url.pathname = `/${encodeURIComponent(database)}`;
