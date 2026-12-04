@@ -3,16 +3,20 @@
 //   node scripts/launch-content.mjs                                   çevrimdışı: sözleşme + seed kategorileri + kurallar
 //   node scripts/launch-content.mjs --api <origin> --web <origin> [--author <kullanıcı adı>]
 //                                                                     salt okuma: gerçek kategori kimlikleri ve yayın planı
-//   KV_SESSION_COOKIE=… node scripts/launch-content.mjs --api … --web … --author … --apply [--out sonuc.json]
+//   KV_SESSION_COOKIE=… node scripts/launch-content.mjs --api … --web … --author … --apply
 //                                                                     yalnız resmi hesapla, onaydan sonra
 //
 // Güvenlik kuralları (bkz. #378, #303):
 // - Varsayılan hiçbir şey yazmaz. --apply olmadan POST yok.
 // - Hedef yalnız izinli staging origin'i ya da yerel izole ortam (localhost/127.0.0.1) olabilir.
 // - Tek bir kategori eşleşmezse ya da paket geçersizse hiçbir anket oluşturulmaz.
-// - Aynı başlık yazarın profilinde zaten varsa atlanır; Idempotency-Key anket kimliğine sabittir, yeniden deneme çift kayıt üretmez.
+// - Yazar /me ile doğrulanır. Başlıklar atlanır; sabit idempotency anahtarı yalnız sunucu TTL süresince korur.
+// - Tek çalışma günlüğü repo kökünde ilk POST öncesinde özel olarak oluşturulur. Günlük varsa yeniden yazma yok;
+//   kesinti veya 202 sonrasında manuel uzlaştırma gerekir. Farklı checkout/makineler arasında kilit sağlamaz.
 // - İlk hatada durur; başarılı kayıtların kimlikleri sonuç dosyasına yazılır. Oy, yorum ya da sahte etkileşim eklenmez.
 import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { getEndpoint } from "../packages/contracts/src/index.ts";
 import { STAGING_API_ORIGINS, STAGING_WEB_ORIGINS } from "./staging-origins.mjs";
@@ -97,24 +101,49 @@ export function checkTarget(name, value, allowed) {
   return url.origin;
 }
 
+/** --apply için cookie sahibi ile seçilen yazar birebir eşleşmeli; cevap içeriği loglanmaz. */
+export async function assertAuthor({ api, web, cookie, author, fetchImpl = fetch }) {
+  if (!cookie || !author) throw new Error("--apply için KV_SESSION_COOKIE ve --author gerekli");
+  const res = await fetchImpl(`${api}/v1/me`, { headers: { accept: "application/json", origin: web, cookie }, redirect: "error" });
+  if (res.status !== 200) throw new Error("Oturum sahibi doğrulanamadı");
+  const body = await res.json().catch(() => null);
+  if (body?.data?.username !== author) throw new Error("--author oturum sahibiyle eşleşmiyor");
+}
+
+/** Tek seferlik yerel günlük. Belirsiz bir POST sonrasında otomatik tekrar yayın yok. */
+export function createLaunchJournal(path, pack) {
+  const save = (outcome, flag = "w") => writeFileSync(path, JSON.stringify({ pack, ...outcome }, null, 2), { flag, mode: 0o600 });
+  try { save({ ok: false, state: "STARTED", results: [] }, "wx"); }
+  catch (e) { if (e.code === "EEXIST") throw new Error("Yayın günlüğü zaten var; tekrar yayınlamadan önce manuel uzlaştırma gerekli"); throw e; }
+  return save;
+}
+
 /** Planı uygular. İlk hatada durur. Sonuçta yalnız kimlikler ve durumlar vardır (kişisel veri yok). */
-export async function applyPlan(plan, { api, web, cookie, fetchImpl = fetch, pack = "launch-2026-11" }) {
+export async function applyPlan(plan, { api, web, cookie, fetchImpl = fetch, pack = "launch-2026-11", record = () => {} }) {
   if (!cookie) throw new Error("KV_SESSION_COOKIE gerekli (resmi ürün/test hesabı)");
   if (plan.missing.length) throw new Error(`kategori eşleşmedi: ${plan.missing.join(", ")}`);
   const results = [];
   for (const row of plan.rows) {
-    if (row.action === "skip") { results.push({ id: row.id, result: "SKIPPED_EXISTING" }); continue; }
+    if (row.action === "skip") { results.push({ id: row.id, result: "SKIPPED_EXISTING" }); record({ ok: false, state: "RUNNING", results: [...results] }); continue; }
+    record({ ok: false, state: "POST_PENDING", results: [...results, { id: row.id, result: "UNKNOWN" }] });
     const res = await fetchImpl(`${api}/v1/polls`, {
-      method: "POST",
+      method: "POST", redirect: "error",
       headers: { "content-type": "application/json", origin: web, cookie, "idempotency-key": `${pack}-${row.id}` },
       body: JSON.stringify(row.request),
     });
     const body = await res.json().catch(() => null);
-    if (res.status !== 201) {
+    if (res.status === 202 && typeof body?.data?.id === "string" && body.data.status === "UNDER_REVIEW") {
+      results.push({ id: row.id, result: "QUEUED_FOR_REVIEW", pollId: body.data.id, status: body.data.status });
+      record({ ok: false, state: "RUNNING", results: [...results] });
+      continue;
+    }
+    if (res.status !== 201 || typeof body?.data?.id !== "string" || typeof body?.data?.publicId !== "string") {
       results.push({ id: row.id, result: "FAILED", status: res.status, code: body?.error?.code ?? null });
+      record({ ok: false, state: "FAILED", results: [...results] });
       return { ok: false, results };
     }
     results.push({ id: row.id, result: "CREATED", pollId: body.data.id, publicId: body.data.publicId, status: body.data.status });
+    record({ ok: false, state: "RUNNING", results: [...results] });
   }
   return { ok: true, results };
 }
@@ -148,6 +177,8 @@ if (import.meta.main) {
     for (const e of remote) console.error(`FAIL ${e}`);
     process.exit(1);
   }
+  const cookie = process.env.KV_SESSION_COOKIE;
+  if (values.apply) await assertAuthor({ api, web, cookie, author: values.author });
   const existingTitles = values.author ? (await readJson(`${api}/v1/profiles/${encodeURIComponent(values.author)}/polls?limit=100`)).data.map((p) => p.title) : [];
   const plan = planPublish(pack, { categoryIdBySlug, existingTitles });
   for (const row of plan.rows) console.log(`${row.action === "create" ? "OLUŞTUR" : "ATLA   "} ${row.id}`);
@@ -159,8 +190,11 @@ if (import.meta.main) {
     console.error("FAIL --apply için --author gerekli (aynı başlıkların tekrar oluşturulmaması için)");
     process.exit(1);
   }
-  const outcome = await applyPlan(plan, { api, web, cookie: process.env.KV_SESSION_COOKIE });
-  writeFileSync(values.out, JSON.stringify({ pack: pack.pack, at: new Date().toISOString(), ...outcome }, null, 2));
+  const journal = fileURLToPath(new URL("../launch-results.json", import.meta.url));
+  if (resolve(values.out) !== resolve("launch-results.json") && resolve(values.out) !== journal) throw new Error("--out sabit yayın günlüğünü değiştiremez");
+  const record = createLaunchJournal(journal, pack.pack);
+  const outcome = await applyPlan(plan, { api, web, cookie, record });
+  record({ ...outcome, state: outcome.ok ? "COMPLETE" : "FAILED", at: new Date().toISOString() });
   for (const r of outcome.results) console.log(`${r.result.padEnd(16)} ${r.id}${r.status ? ` ${r.status}` : ""}`);
   console.log(outcome.ok ? "PASS yayın planı uygulandı; ACTIVE ve görünürlük kanıtı ayrıca alınmalı." : "FAIL ilk hatada durdu; başarılı kimlikler sonuç dosyasında.");
   process.exitCode = outcome.ok ? 0 : 1;

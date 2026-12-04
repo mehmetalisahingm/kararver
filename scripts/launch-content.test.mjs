@@ -1,7 +1,10 @@
 // #378 içerik paketi: kurallar ve yayın planı ağsız sınanır (sahte fetch). Gerçek API kabulü apps/api/test/launch-content.test.ts.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyPlan, checkTarget, EXPECTED_COUNT, loadPack, planPublish, seedCategories, validatePack } from "./launch-content.mjs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { applyPlan, assertAuthor, createLaunchJournal, checkTarget, EXPECTED_COUNT, loadPack, planPublish, seedCategories, validatePack } from "./launch-content.mjs";
 
 const pack = loadPack();
 const clone = () => structuredClone(pack);
@@ -82,4 +85,40 @@ test("uygulama: oturum olmadan çalışmaz; ilk hatada durur, sabit Idempotency-
   assert.equal(calls[0].init.headers["idempotency-key"], "launch-2026-11-launch-02");
   assert.ok(calls.every((c) => c.url === "http://localhost:4012/v1/polls" && c.init.method === "POST"));
   assert.ok(!JSON.stringify(outcome).includes("kv_session"), "sonuç oturum bilgisini içermez");
+});
+
+
+test("yazar oturumla eşleşmeli; yanlış hesap veya 401 yazma öncesi reddedilir", async () => {
+  const options = { api: "http://localhost:4012", web: "http://localhost:3000", cookie: "kv_session=test", author: "official" };
+  const response = (username, status = 200) => async (url, init) => {
+    assert.equal(url, options.api + "/v1/me");
+    assert.equal(init.headers.cookie, options.cookie);
+    assert.equal(init.redirect, "error");
+    return new Response(JSON.stringify({ data: { username } }), { status });
+  };
+  await assertAuthor({ ...options, fetchImpl: response("official") });
+  await assert.rejects(assertAuthor({ ...options, fetchImpl: response("other") }), /eşleşmiyor/);
+  await assert.rejects(assertAuthor({ ...options, fetchImpl: response("official", 401) }), /doğrulanamadı/);
+});
+
+test("202 ayrı kaydedilir; belirsiz POST önceden işaretlenir ve ikinci çalışma bloklanır", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "launch-journal-"));
+  const file = join(dir, "launch-results.json");
+  try {
+    const record = createLaunchJournal(file, "test");
+    assert.throws(() => createLaunchJournal(file, "test"), /manuel uzlaştırma/);
+    const plan = planPublish(pack, { categoryIdBySlug, existingTitles: pack.polls.slice(2).map(p => p.title) });
+    let calls = 0;
+    const result = await applyPlan(plan, { api: "http://localhost:4012", web: "http://localhost:3000", cookie: "kv_session=test", record, fetchImpl: async () => {
+      const snapshot = JSON.parse(readFileSync(file, "utf8"));
+      assert.equal(snapshot.state, "POST_PENDING");
+      assert.equal(snapshot.results.at(-1).result, "UNKNOWN");
+      calls++;
+      return new Response(JSON.stringify({ data: calls === 1 ? { id: "queued", status: "UNDER_REVIEW" } : { id: "active", publicId: "public", status: "ACTIVE" } }), { status: calls === 1 ? 202 : 201 });
+    } });
+    assert.equal(result.ok, true);
+    assert.equal(calls, 2);
+    assert.deepEqual(result.results.slice(0, 2).map(r => r.result), ["QUEUED_FOR_REVIEW", "CREATED"]);
+    assert.throws(() => createLaunchJournal(file, "test"), /manuel uzlaştırma/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
