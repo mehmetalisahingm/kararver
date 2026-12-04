@@ -78,3 +78,52 @@ test("blocked preview never enables appeal mutations",async({page})=>{
   await expect(page.getByRole("button",{name:/itirazı reddet|itirazı kabul et/i})).toHaveCount(0);
   expect(mock.unexpected).toEqual([]);
 });
+
+test("accepted appeal sends the current digest once and refreshes the queue",async({page})=>{
+  const mock=await api(page);let posts=0;
+  const row=sample("admin.moderation.appeals.list").data[0];
+  const pv=sample("admin.moderation.actions.undoPreview");
+  Object.assign(pv.data,{actionId:row.rejectionActionId,targetId:row.pollId,kind:"polls",originalAction:"REMOVE",undoAction:"RESTORE",currentStatus:"REMOVED",outcome:"WILL_UNDO",blocked:null,label:"Sentetik anket"});
+  mock.handlers.set("admin.moderation.appeals.list",r=>r.fulfill({json:posts ? {data:[],page:{hasMore:false,nextCursor:null}} : sample("admin.moderation.appeals.list")}));
+  mock.handlers.set("admin.moderation.actions.undoPreview",r=>r.fulfill({json:pv}));
+  mock.handlers.set("admin.moderation.actions.undo",r=>{
+    posts++;
+    expect(r.request().postDataJSON()).toEqual({reason:"Yanlış karar düzeltildi",digest:pv.data.digest});
+    const body=sample("admin.moderation.actions.undo");
+    body.data.undoOfId=row.rejectionActionId;
+    body.data.outcome.id=row.pollId;
+    return r.fulfill({json:body});
+  });
+  await page.goto("/admin/appeals");
+  await page.getByRole("button",{name:/itiraz gerekçesini aç/i}).click();
+  await page.getByRole("button",{name:"Karar önizlemesini yükle"}).click();
+  const accept=page.getByRole("button",{name:/itirazı kabul et/i});
+  await expect(accept).toBeDisabled();
+  await page.getByLabel("Kabul gerekçesi").fill("Yanlış karar düzeltildi");
+  await page.getByRole("checkbox",{name:/başvuru gerekçesini ve içerik/i}).check();
+  await accept.click();
+  await expect(page.getByText("İtiraz kabul edildi; içerik yeniden açıldı.",{exact:true})).toBeVisible();
+  await expect(page.getByText("Bekleyen itiraz bulunmuyor.",{exact:true})).toBeVisible();
+  expect(posts).toBe(1);
+  expect(mock.unexpected).toEqual([]);
+});
+test("conflict response never reports appeal acceptance or retries automatically",async({page})=>{
+  const mock=await api(page);let posts=0;
+  const row=sample("admin.moderation.appeals.list").data[0];
+  const pv=sample("admin.moderation.actions.undoPreview");
+  Object.assign(pv.data,{actionId:row.rejectionActionId,targetId:row.pollId,kind:"polls",originalAction:"REMOVE",undoAction:"RESTORE",currentStatus:"REMOVED",outcome:"WILL_UNDO",blocked:null,label:"Sentetik anket"});
+  mock.handlers.set("admin.moderation.actions.undoPreview",r=>r.fulfill({json:pv}));
+  mock.handlers.set("admin.moderation.actions.undo",r=>{posts++;return r.fulfill({status:409,json:sample("admin.moderation.actions.undo","stale")});});
+  await page.goto("/admin/appeals");
+  await page.getByRole("button",{name:/itiraz gerekçesini aç/i}).click();
+  await page.getByRole("button",{name:"Karar önizlemesini yükle"}).click();
+  await page.getByLabel("Kabul gerekçesi").fill("Yanlış karar düzeltildi");
+  await page.getByRole("checkbox",{name:/başvuru gerekçesini ve içerik/i}).check();
+  await page.getByRole("button",{name:/itirazı kabul et/i}).click();
+  await expect(page.getByText(/Karar sonucu doğrulanamadı/)).toBeVisible();
+  await expect(page.getByRole("button",{name:/itirazı kabul et/i})).toHaveCount(0);
+  await expect(page.getByText("İtiraz kabul edildi; içerik yeniden açıldı.",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Kuyruğu yenile"})).toBeEnabled();
+  expect(posts).toBe(1);
+  expect(mock.unexpected).toEqual([]);
+});

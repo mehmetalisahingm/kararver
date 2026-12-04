@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { after, before, describe, test } from "node:test";
 import { ErrorBody, PointsSummary } from "@kararver/contracts";
 import type { PrismaClient } from "@kararver/db";
@@ -155,6 +156,44 @@ describe("yayın puanı (postgres)", { skip: backend ? false : "TEST_DATABASE_UR
     assert.equal((await summary(owner.cookie)).balance, 0);
     assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, reason: "PUBLISH" } }), 2);
     assert.equal(await db.poll.count({ where: { authorId: owner.id } }), 2);
+  });
+
+  test("moderation waits for author before taking poll lock (erasure lock order)", async () => {
+    const owner = await login(await registerVerified());
+    const reviewer = await login(await registerVerified());
+    await db.userRole.create({ data: { userId: reviewer.id, role: "SUPER_ADMIN" } });
+    const queued = await send("POST", "/polls", { ...pollBody(), title: "Siyasi partilerin ulaşım projeleri " + randomUUID() }, owner.cookie, `lock-${randomUUID()}`);
+    assert.equal(queued.statusCode, 202, queued.body);
+    const pollId = queued.json().data.id as string;
+    // Mimic the first erasure lock while a real moderation HTTP request runs.
+    // Once blocked on this transaction, the request must NOT own the poll lock.
+    let pending: Promise<Awaited<ReturnType<typeof send>>> | undefined;
+    try {
+      await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id=${owner.id}::uuid FOR NO KEY UPDATE`;
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        pending = Promise.resolve(send("POST", `/admin/polls/${pollId}/moderation`,
+          { action: "REMOVE", reason: "Kilit sırası sentetik regresyonu" }, reviewer.cookie));
+        let blocked = false;
+        for (let i = 0; i < 100; i++) {
+          const [state] = await tx.$queryRaw<{ blocked: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity a
+              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(a.pid))) AS blocked`;
+          if (state?.blocked) { blocked = true; break; }
+          await delay(25);
+        }
+        assert.ok(blocked, "moderation must wait on the held author lock");
+        // NOWAIT makes the old poll->user ordering fail immediately.
+        await tx.$queryRaw`SELECT id FROM polls WHERE id=${pollId}::uuid FOR UPDATE NOWAIT`;
+      }, { timeout: 15000 });
+    } finally {
+      if (pending) {
+        const result = await pending;
+        assert.equal(result.statusCode, 200, result.body);
+      }
+    }
+    assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, referenceId: pollId, reason: "MODERATION_REFUND" } }), 1);
+    assert.equal((await summary(owner.cookie)).balance, 20);
   });
 
   test("UNDER_REVIEW moderatör reddi gerçek yayın ücretini tek sefer iade eder; tekrar ve yanlış kaldırma iade etmez", async () => {

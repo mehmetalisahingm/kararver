@@ -85,10 +85,18 @@ async function expectationFails(tx: Tx, input: ApplyInput, currentStatus: Conten
 }
 
 async function applyToPoll(tx: Tx, input: ApplyInput): Promise<ApplyResult> {
-  const [row] = await tx.$queryRaw<{ status: ContentStatus; trend_excluded_at: Date | null; comments_closed_at: Date | null; community_id: string | null; opens_at: Date; closes_at: Date | null }[]>`
-    SELECT status::text AS status, trend_excluded_at, comments_closed_at, community_id::text AS community_id, opens_at, closes_at
+  // Account erasure, appeal intake/rejection and point changes serialize on
+  // the author before the poll. NO KEY UPDATE also permits unrelated FK
+  // key-share locks (e.g. audit actor), unlike a full FOR UPDATE on users.
+  const [owner] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT u.id::text AS id FROM users u JOIN polls p ON p.author_id = u.id
+    WHERE p.id = ${input.id}::uuid FOR NO KEY UPDATE OF u`;
+  if (!owner) return { kind: "not_found" };
+  const [row] = await tx.$queryRaw<{ author_id: string; status: ContentStatus; trend_excluded_at: Date | null; comments_closed_at: Date | null; community_id: string | null; opens_at: Date; closes_at: Date | null }[]>`
+    SELECT author_id::text AS author_id, status::text AS status, trend_excluded_at, comments_closed_at, community_id::text AS community_id, opens_at, closes_at
       FROM polls WHERE id = ${input.id}::uuid FOR UPDATE`;
   if (!row) return { kind: "not_found" };
+  if (row.author_id !== owner.id) return { kind: "conflict", reason: "removed" };
   if (await tx.accountErasure.count({ where: { user: { polls: { some: { id: input.id } } } } }))
     return { kind: "conflict", reason: "removed" };
   // Yetki, anketin okunan topluluğuna göre verildi; bu arada taşındıysa karar geçersizdir.
@@ -222,10 +230,7 @@ async function applyToPoll(tx: Tx, input: ApplyInput): Promise<ApplyResult> {
   // triggers a credit. Public takedowns and user deletions never refund.
   // Poll row lock + points account update + unique ledger key keep it exact-once.
   if (row.status === "UNDER_REVIEW" && next === "REMOVED" && input.action === "REMOVE") {
-    const owner = await tx.poll.findUniqueOrThrow({
-      where: { id: input.id }, select: { authorId: true },
-    });
-    await refundRejectedReviewPoints(tx, { pollId: input.id, authorId: owner.authorId, now: input.now });
+    await refundRejectedReviewPoints(tx, { pollId: input.id, authorId: owner.id, now: input.now });
   }
   const trail = await recordTrail(tx, input, row.status, next, snap(row.status, excluded, closed), snap(next, excluded, closed));
   return { kind: "applied", outcome: outcome(next, excluded), trail };

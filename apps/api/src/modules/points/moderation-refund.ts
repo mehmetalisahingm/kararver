@@ -1,6 +1,6 @@
 // V1 #327 — one-time return of publishing points for human-rejected review submissions.
 // Must run inside the SAME transaction as UNDER_REVIEW -> REMOVED moderation.
-// Caller must first lock the poll row, then this function locks the points account.
+// Caller must lock the author (FOR NO KEY UPDATE), then poll, before this helper locks the points account.
 // Uses a stable ledger key and never refunds more than the actual original charge.
 import type { Prisma } from "@kararver/db";
 
@@ -36,12 +36,8 @@ export async function refundRejectedReviewPoints(
   if (!publish) return 0;
   const amount = -publish.delta;
 
-  // Lock the author row before the points account, matching auth and publish
-  // transactions. The ledger FK may otherwise take a user key-share lock
-  // AFTER this path locks points, producing a cross-transaction deadlock.
-  const authors = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id::text AS id FROM users WHERE id = ${input.authorId}::uuid FOR UPDATE`;
-  if (authors.length !== 1) throw new Error("refund_author_missing");
+  // The caller already owns the author lock. Do not upgrade/reacquire it
+  // after the poll lock: account erasure acquires user -> poll as well.
 
   // Do not upsert here: a deleted account must not be resurrected or receive
   // new balances. If a charged account is unexpectedly gone, fail the entire
