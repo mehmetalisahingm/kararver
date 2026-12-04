@@ -13,7 +13,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { createPrismaClient } from "../src/index.ts";
 import { type Manifest, sha256File } from "./backup.ts";
-import { databaseName, ISOLATED_COPY_MARKER, redact, run, withDatabase } from "./pg-tools.ts";
+import { assertOpsConnectionEnvironment, assertRemoteTls, databaseName, ISOLATED_COPY_MARKER, redact, run, withDatabase } from "./pg-tools.ts";
 import { checkInvariants, collectState, compareState, type Invariant } from "./state.ts";
 
 export type RestoreReport = {
@@ -29,6 +29,8 @@ const IDENT = /^[A-Za-z0-9_]{1,63}$/;
 
 /** Hedef yoksa oluşturur; varsa boş olduğunu doğrular. */
 async function prepareTarget(target: string): Promise<void> {
+  assertRemoteTls(target);
+  assertOpsConnectionEnvironment();
   const name = databaseName(target);
   if (!IDENT.test(name)) throw new Error(`hedef veritabanı adı yalnız harf, rakam ve _ içermeli: ${name}`);
   const admin = createPrismaClient(withDatabase(target, "postgres"));
@@ -49,7 +51,6 @@ async function prepareTarget(target: string): Promise<void> {
         WHERE ns.nspname = 'public'`,
     );
     if (n > 0) throw new Error(`hedef veritabanı boş değil (${name}: public şemada ${n} nesne); restore yalnız boş veritabanına yapılır`);
-    // Boş hedef restore ile izole kopyaya dönüşür (#299 işareti).
     await db.$executeRawUnsafe(`COMMENT ON DATABASE "${name}" IS '${ISOLATED_COPY_MARKER} ${new Date().toISOString()}'`);
   } finally {
     await db.$disconnect();
@@ -57,6 +58,8 @@ async function prepareTarget(target: string): Promise<void> {
 }
 
 export async function restore(file: string, target: string, opts: { jobs?: number } = {}): Promise<RestoreReport> {
+  assertRemoteTls(target);
+  assertOpsConnectionEnvironment();
   const manifest = JSON.parse(await readFile(`${file}.manifest.json`, "utf8")) as Manifest;
   if (manifest.kind !== "kararver-db-backup" || manifest.version !== 1) throw new Error("manifest tanınmadı");
   const sha = await sha256File(file);
