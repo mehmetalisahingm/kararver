@@ -114,3 +114,20 @@ test("health vocabulary without personal disclosure remains publishable (#371)",
     assert.deepEqual(screenV1Publication(poll(title)), { action: "PUBLISH", signals: [] }, title);
   }
 });
+
+
+test("extended personal health and identity context is never auto-published (#371)", () => {
+  for (const title of [
+    "MS hastası mısın?", "Tansiyon ilacı kullanıyor musunuz?",
+    "Psikoloğa gidiyor musun?", "Hiç düşük yaptın mı?",
+    "Regl dönemin düzenli mi?", "Gey misin?",
+    "Are you taking prescription medication?", "Hipertansiyon tanısı aldınız mı?"
+  ]) assert.equal(screenV1Publication(poll(title)).action, "REVIEW", title);
+  for (const options of [
+    ["Kendimi Alevi olarak tanımlıyorum", "Kendimi Sünni olarak tanımlıyorum"],
+    ["Ben Kürdüm", "Ben Türküm"], ["Kendimi Kürt olarak görüyorum", "Diğer"]
+  ]) assert.equal(screenV1Publication({ ...poll("Bir seçenek seç"), options: options.map(label => ({ label })) }).action, "REVIEW");
+  for (const title of ["Tansiyon ilaçları araştırma bütçesi", "Psikolog randevu sistemi nasıl iyileştirilmeli?", "Regl sağlığı eğitimi nasıl düzenlenmeli?", "Prescription medication supply policy"]) {
+    assert.deepEqual(screenV1Publication(poll(title)), { action: "PUBLISH", signals: [] }, title);
+  }
+});
