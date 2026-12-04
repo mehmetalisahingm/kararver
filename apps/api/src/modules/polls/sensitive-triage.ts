@@ -11,6 +11,25 @@ export type TriageSummary = Record<TriageKind, { scanned: number; flagged: numbe
 type Tx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
 const BATCH = 500;
 
+/** #375 connection guard: match backup/restore TLS constraints before opening a DB or CSV.
+ * Do not echo any credential or connection string in errors.
+ */
+export function assertTriageConnection(value: string, env: NodeJS.ProcessEnv = process.env): void {
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error("triage_database_url_invalid"); }
+  if (!["postgresql:", "postgres:"].includes(url.protocol) || !url.hostname || url.hash)
+    throw new Error("triage_database_url_invalid");
+  if ([...url.searchParams.keys()].some(key => key !== "sslmode") || url.searchParams.getAll("sslmode").length > 1)
+    throw new Error("triage_database_query_unsupported");
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname.toLowerCase());
+  const sslmode = url.searchParams.get("sslmode");
+  if (!local && !["require", "verify-ca", "verify-full"].includes(sslmode ?? ""))
+    throw new Error("triage_database_tls_required");
+  const nonConnection = new Set(["PG_BIN", "PGDATA", "PG_CONFIG"]);
+  if (Object.keys(env).some(key => /^PG/i.test(key) && !nonConnection.has(key.toUpperCase()) && env[key] !== undefined))
+    throw new Error("triage_database_environment_unsupported");
+}
+
 const empty = (): TriageSummary => ({
   poll: { scanned: 0, flagged: 0, byCategory: {}, byStatus: {} },
   addendum: { scanned: 0, flagged: 0, byCategory: {}, byStatus: {} },

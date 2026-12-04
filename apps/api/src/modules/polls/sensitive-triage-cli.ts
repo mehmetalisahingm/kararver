@@ -7,7 +7,7 @@
 import { open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { createPrismaClient } from "@kararver/db";
-import { runReadOnlyTriage, type TriageHit } from "./sensitive-triage.ts";
+import { assertTriageConnection, runReadOnlyTriage, type TriageHit } from "./sensitive-triage.ts";
 
 const USAGE = "Kullanım: TRIAGE_DATABASE_URL=… pnpm --filter @kararver/api content:sensitive-triage [--out <yeni-dosya.csv>]";
 
@@ -26,6 +26,12 @@ if (!url) {
   process.exit(2);
 }
 
+try {
+  assertTriageConnection(url);
+} catch {
+  console.error("TRIAGE_DATABASE_URL veya PG ortamı güvenli bağlantı şartlarını sağlamıyor; tarama başlatılmadı.");
+  process.exit(2);
+}
 const file = out ? await open(out, "wx", 0o600) : null;
 const prisma = createPrismaClient(url);
 try {

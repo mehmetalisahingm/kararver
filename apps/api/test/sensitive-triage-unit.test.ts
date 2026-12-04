@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { triageSensitiveContent, type TriageHit } from "../src/modules/polls/sensitive-triage.ts";
+import { assertTriageConnection, triageSensitiveContent, type TriageHit } from "../src/modules/polls/sensitive-triage.ts";
 
 test("poll inventory detects combined choices and addendum without duplicate poll hits", async () => {
   const poll = { id: "p1", status: "ACTIVE", title: "Genel bir soru", description: null, extraInfo: null,
@@ -18,4 +18,13 @@ test("poll inventory detects combined choices and addendum without duplicate pol
   assert.equal(summary.poll.flagged, 1);
   assert.equal(summary.addendum.scanned, 1);
   assert.equal(summary.addendum.flagged, 0);
+});
+
+ test("triage enforces TLS and rejects alternate connection targets before I/O", () => {
+  for (const url of ["postgresql://user@localhost/test", "postgresql://user@127.0.0.1/test", "postgresql://user@[::1]/test", "postgresql://user@db.invalid/test?sslmode=require", "postgresql://user@db.invalid/test?sslmode=verify-full"])
+    assert.doesNotThrow(() => assertTriageConnection(url, {}));
+  for (const url of ["postgresql://user:secret@db.invalid/test", "postgresql://user@db.invalid/test?sslmode=disable", "postgresql://user@localhost/test?host=db.invalid", "postgresql://user@localhost/test?sslmode=require&sslmode=disable", "postgresql://user@localhost/test#fragment", "https://localhost/test", "not-a-url"])
+    assert.throws(() => assertTriageConnection(url, {}), (e: unknown) => e instanceof Error && !e.message.includes("secret") && !e.message.includes("db.invalid"));
+  assert.throws(() => assertTriageConnection("postgresql://user@localhost/test", { PGHOSTADDR: "203.0.113.1" }), /environment_unsupported/);
+  assert.doesNotThrow(() => assertTriageConnection("postgresql://user@localhost/test", { PG_BIN: "/tools" }));
 });
