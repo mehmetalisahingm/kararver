@@ -304,3 +304,29 @@ test("review #395: direct political affiliation and future voting remain protect
     "Hangi partiye daha fazla araştırma fonu ayrılmalı?", "Parti afişleri nasıl tasarlanmalı?",
   ]) assert.equal(detectSensitiveSurvey({ title }), null, title);
 });
+
+test("review #371: explicit personal health requests and first-person answer disclosures", () => {
+  const options = (...labels: string[]) => labels.map(label => ({ label }));
+  for (const title of [
+    "MS hastası mısın?", "Diyabet hastası mısınız?", "Tansiyon ilacı kullanıyor musunuz?",
+    "Kalp ilacı alıyor musun?", "Psikoloğa gidiyor musun?", "Terapiye gittiniz mi?",
+    "Hiç düşük yaptın mı?", "Düşük yaptınız mı?", "Regl dönemin düzenli mi?",
+    "Adet döngünüz düzensiz mi?",
+  ]) assert.deepEqual(detectSensitiveSurvey({ title }), { field: "title", category: "health" }, title);
+  assert.deepEqual(detectSensitiveSurvey({ title: "Gey misin?" }), { field: "title", category: "sexual" });
+  for (const [category, labels] of [
+    ["belief", ["Kendimi Alevi hissediyorum", "Kendimi Sünni hissediyorum"]],
+    ["belief", ["Ben Aleviyim", "Ben Sünniyim"]],
+    ["ethnicity", ["Ben Kürdüm", "Ben Türküm"]],
+    ["ethnicity", ["Kendimi Türk hissediyorum", "Kendimi Kürt hissediyorum"]],
+  ] as const) assert.deepEqual(detectSensitiveSurvey({ title: "Sence?", options: options(...labels) }),
+    { field: "options.0.label", category }, labels.join(" / "));
+  for (const title of [
+    "Aralıklı oruç tutar mısın?", "Aralıklı oruç tutuyor musunuz?",
+    "MS hastaları için hangi hizmetler geliştirilmeli?",
+    "Tansiyon ilacı fiyatları nasıl değişti?", "Psikoloğa gitmek neden önemli?",
+    "Regl dönemi hakkında bilimsel araştırma var mı?",
+  ]) assert.equal(detectSensitiveSurvey({ title }), null, title);
+  assert.equal(detectSensitiveSurvey({ title: "Hangisi daha uygun?", options: options("Lazım", "Gerekmez") }), null);
+  assert.equal(detectSensitiveSurvey({ title: "Ramazanda oruç tutuyor musunuz?" })?.category, "belief");
+});
