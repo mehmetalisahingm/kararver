@@ -130,7 +130,7 @@ describe("#376 itiraz negatifleri (postgres)", { skip: backend ? false : "TEST_D
     assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, referenceId: pollId, reason: "MODERATION_REFUND" } }), 1, "iade tek kalır");
   });
 
-  test("aynı kullanıcının eşzamanlı başvuruları tek başvuru üretir; gerekçe ilk yazılanda kalır", async () => {
+  test("aynı kullanıcının eşzamanlı başvuruları tek başvuru üretir; sonraki tekrar gerekçeyi değiştirmez", async () => {
     const owner = await user();
     const { actionId } = await deliveredRejection(owner);
     const reasons = Array.from({ length: 5 }, (_, i) => `Eşzamanlı başvuru gerekçesi numara ${i + 1}, ret kararı yanlış.`);
@@ -142,6 +142,11 @@ describe("#376 itiraz negatifleri (postgres)", { skip: backend ? false : "TEST_D
     assert.ok(reasons.includes(window.filedReason!), "gerekçe gönderilenlerden biri olmalı");
     assert.equal(window.filedAt!.toISOString(), [...filedAts][0]);
     assert.equal(await db.moderationAppealWindow.count({ where: { rejectionActionId: actionId } }), 1);
+    const retry = await send("POST", `/me/moderation-appeals/${actionId}`, { reason: "Sonraki tekrar ilk kayıt gerekçesini değiştirmemeli." }, owner.cookie);
+    assert.equal(retry.statusCode, 200, retry.body);
+    const afterRetry = await windowOf(actionId);
+    assert.equal(afterRetry.filedReason, window.filedReason);
+    assert.equal(afterRetry.filedAt?.toISOString(), window.filedAt?.toISOString());
   });
 
   test("30 gün dolduktan sonra başvuru 409 appeal_window_closed; pencere kapalı kalır", async () => {
@@ -153,6 +158,8 @@ describe("#376 itiraz negatifleri (postgres)", { skip: backend ? false : "TEST_D
     const window = await windowOf(actionId);
     assert.equal(window.filedAt, null);
     const read = await send("GET", `/me/moderation-appeals/${actionId}`, undefined, owner.cookie);
-    if (read.statusCode === 200) assert.notEqual(read.json().data.status, "OPEN", "süresi dolan pencere açık görünmemeli");
+    assert.equal(read.statusCode, 200, read.body);
+    assert.equal(read.json().data.status, "EXPIRED", "süresi dolan pencere kapalı olmalı");
+    assert.equal(read.json().data.filedAt, null);
   });
 });
