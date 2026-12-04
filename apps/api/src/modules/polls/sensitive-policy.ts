@@ -66,11 +66,13 @@ const REQUESTS: ReadonlyArray<{ category: SensitiveRisk["category"]; pattern: Re
 
   // #371 P1: generalized respondent variants, not one-off exact-question fixtures.
   { category: "political", pattern: /\b(?:son secimde|cumhurbaskanligi seciminde|son cumhurbaskanligi seciminde) (?:kimi destekledin|kime oy verdin|tercihin|tercihiniz)\b|\b(?:yerel|genel|son|cumhurbaskanligi) secim(?:de|inde)? (?:hangi adayi|kimi|kime) (?:oy verdin|oy verdiniz|destekledin|desteklediniz)\b|\bhow did you vote in the last election\b/ },
-  { category: "belief", pattern: /\b(?:(?:ramazanda )?oruc tutuyor|namaz kiliyor|basortusu takiyor) mu(?:sun|sunuz)\b|\b(?:oruc tuttun|oruc tuttunuz) mu\b|\b(?:oruc tutar|namaz kilar|allah a inanir) mi(?:sin|siniz)\b|\bdinin hangisi\b|\ballah a inaniyor mu(?:sun|sunuz)\b|\bdo you pray five times a day\b|\bare you muslim\b/ },
+  { category: "belief", pattern: /\b(?:(?<!aralikli )(?:ramazanda )?oruc tutuyor|namaz kiliyor|basortusu takiyor) mu(?:sun|sunuz)\b|\b(?<!aralikli )(?:oruc tuttun|oruc tuttunuz) mu\b|\b(?:(?<!aralikli )oruc tutar|namaz kilar|allah a inanir) mi(?:sin|siniz)\b|\bdinin hangisi\b|\ballah a inaniyor mu(?:sun|sunuz)\b|\bdo you pray five times a day\b|\bare you muslim\b/ },
   { category: "health", pattern: /\b(?:(?:sana|size) (?:hic )?)?depresyon teshisi kondu mu\s*$|\bhiv testin pozitif mi cikti\b|\bhave you been diagnosed with depression\b/ },
-  { category: "sexual", pattern: /\b(?:gay|lezbiyen|biseksuel) mi(?:sin|siniz)\b|\bare you (?:gay|lesbian|bisexual)\b/ },
+  { category: "sexual", pattern: /\b(?:gay|gey|lezbiyen|biseksuel) mi(?:sin|siniz)\b|\bare you (?:gay|lesbian|bisexual)\b/ },
   { category: "ethnicity", pattern: /\b(?:kurt|turk) mu(?:sun|sunuz)\b|\barap mi(?:sin|siniz)\b/ },
   { category: "justice", pattern: /\bhic tutuklandin mi\b/ },
+  // Direct requests for a person's condition, medication, or reproductive history.
+  { category: "health", pattern: /\b(?:ms|diyabet|seker|kanser|astim|epilepsi|tansiyon|bipolar) hastasi mi(?:sin|siniz)\b|\b(?:tansiyon|seker|kalp|depresyon|psikiyatri|astim) ilac(?:i|lari) (?:kullaniyor mu(?:sun|sunuz)|kullaniyor(?:sun|sunuz)|aliyor mu(?:sun|sunuz)|aldin mi|aldiniz mi)\b|\b(?:psikologa|psikiyatriste|terapiye) (?:gidiyor mu(?:sun|sunuz)|gittin mi|gittiniz mi)\b|\b(?:hic )?dusuk (?:yaptin mi|yaptiniz mi)\b|\b(?:regl|adet) (?:donemin|doneminiz|dongun|dongunuz) (?:duzenli mi|duzensiz mi)\b/ },
 ];
 
 /** Categorical choices alone do not prove that we ask about a respondent's attributes.
@@ -87,6 +89,12 @@ const SENSITIVE_ANSWERS: ReadonlyArray<{ category: SensitiveRisk["category"]; pa
 // First-person political option labels disclose a respondent even with a neutral question.
 const PARTY_LABEL = "(?:ak parti|akp|chp|mhp|hdp|dem(?: parti)?|iyi parti|tip|zafer partisi)";
 const POLITICAL_SELF_ANSWER = new RegExp("^(?:(?:ben )?" + PARTY_LABEL + " (?:li|liyim|liyiz|secmeniyim|(?:ye|ya|e|a|ne|na) oy (?:verdim|verdik|veriyorum|veriyoruz|verecegim|verecegiz)|(?:yi|yu|i|u|ni|nu) destekliyor(?:um|uz))|oyum " + PARTY_LABEL + "(?: (?:ye|ya|e|a|ne|na))?)$");
+
+// First-person labels are disclosures even if the question itself is neutral.
+const SELF_DISCLOSURE_ANSWERS: ReadonlyArray<{ category: SensitiveRisk["category"]; pattern: RegExp }> = [
+  { category: "belief", pattern: /^(?:(?:ben )?(?:aleviyim|sunniyim|muslumanim|ateistim|deistim|hristiyanim|yahudiyim|agnostigim)|kendimi (?:alevi|sunni|musluman|ateist|deist|hristiyan|yahudi|agnostik) hissediyorum)$/ },
+  { category: "ethnicity", pattern: /^(?:(?:ben )?(?:kurdum|turkum|arabim|lazim|cerkezim|romanim)|kendimi (?:kurt|turk|arap|laz|cerkez|roman) hissediyorum)$/ },
+];
 
 const PERSONAL_CHOICE_PROMPT = /\b(?:hangisisin|hangisiniz|hangi gruptasin|hangi gruptasiniz|hangisini tercih edersin|hangisini secersin|hangisini tercih ediyorsun|hangi gruba aitsin|sana yakin olan grubu sec|kendini|kendinizi|kendine|kendinize|senin|sizin|sen hangi|siz hangi|sende|kime oy verirsin|hangi dine mensupsun)\b/;
 
@@ -112,6 +120,9 @@ export function detectSensitiveSurvey(input: SensitiveInput): SensitiveRisk | nu
   for (const [index, choice] of choices.entries()) {
     if (POLITICAL_SELF_ANSWER.test(choice)) {
       return { field: `options.${index}.label`, category: "political" };
+    }
+    for (const rule of SELF_DISCLOSURE_ANSWERS) {
+      if (rule.pattern.test(choice)) return { field: `options.${index}.label`, category: rule.category };
     }
   }
   if (choices.length >= 2 && PERSONAL_CHOICE_PROMPT.test(question)) {
