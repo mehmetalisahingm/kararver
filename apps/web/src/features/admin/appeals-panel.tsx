@@ -20,17 +20,33 @@ function Queue({admin}: {admin:AdminClient}) {
   const [selected,setSelected]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
-  const complete=(message:string)=>{setSelected(null);setNotice(message);remote.reload();};
+  const heading=useRef<HTMLHeadingElement>(null);
+  const opener=useRef<HTMLButtonElement|null>(null);
+  const close=()=>{
+    setSelected(null);
+    opener.current?.focus();
+  };
+  const complete=(message:string)=>{
+    setSelected(null);
+    setNotice(message);
+    heading.current?.focus();
+    remote.reload();
+  };
   return <section className="kv-card screen-stack" aria-label="Bekleyen itirazlar">
-    <h2>İtiraz kuyruğu</h2>
+    <h2 ref={heading} tabIndex={-1}>İtiraz kuyruğu</h2>
     <p>14 günlük süre bir operasyon hedefidir; hiçbir otomatik karar uygulanmaz. Kuyruk yalnız dosya metaverilerini gösterir. Gerekçeyi tek dosyada aç; erişim denetim kaydına yazılır.</p>
     <button className="kv-button kv-button--secondary" onClick={()=>{setSelected(null);remote.reload();}} disabled={remote.loading || busy}>Kuyruğu yenile</button>
     {notice && <p role="status">{notice}</p>}
     {!remote.loading && !remote.error && remote.items.length>0 && <div className={styles.tableWrap}><table className={styles.table}>
       <thead><tr><th scope="col">Dosya kimliği</th><th scope="col">Anket kimliği</th><th scope="col">Başvuru</th><th scope="col">Hedef</th><th scope="col">Durum</th><th scope="col">İncele</th></tr></thead>
-      <tbody>{remote.items.map(row=><tr key={row.rejectionActionId}><td style={{overflowWrap:"anywhere"}}>{row.rejectionActionId}</td><td style={{overflowWrap:"anywhere"}}>{row.pollId}</td><td>{formatDate(row.filedAt)}</td><td>{formatDate(row.resolutionTargetAt)}</td><td>{urgency[row.urgency]}</td><td><button className="kv-button kv-button--secondary" aria-label={`İtiraz gerekçesini aç: ${row.rejectionActionId}`} disabled={busy} onClick={()=>{setNotice("");setSelected(row.rejectionActionId);}}>Gerekçeyi aç</button></td></tr>)}</tbody>
+      <tbody>{remote.items.map(row=><tr key={row.rejectionActionId}><td style={{overflowWrap:"anywhere"}}>{row.rejectionActionId}</td><td style={{overflowWrap:"anywhere"}}>{row.pollId}</td><td>{formatDate(row.filedAt)}</td><td>{formatDate(row.resolutionTargetAt)}</td><td>{urgency[row.urgency]}</td><td><button className="kv-button kv-button--secondary" aria-label={`İtiraz gerekçesini aç: ${row.rejectionActionId}`} aria-expanded={selected===row.rejectionActionId} disabled={busy} onClick={event=>{
+        if(selected===row.rejectionActionId){close();return;}
+        opener.current=event.currentTarget;
+        setNotice("");
+        setSelected(row.rejectionActionId);
+      }}>Gerekçeyi aç</button></td></tr>)}</tbody>
     </table></div>}
-    {!remote.loading && !remote.error && selected && remote.items.some(row=>row.rejectionActionId===selected) && <AppealDetail key={selected} admin={admin} id={selected} close={()=>setSelected(null)} onBusy={setBusy} onComplete={complete}/>}
+    {!remote.loading && !remote.error && selected && remote.items.some(row=>row.rejectionActionId===selected) && <AppealDetail key={selected} admin={admin} id={selected} close={close} onBusy={setBusy} onComplete={complete}/>}
     <ListState remote={remote} empty="Bekleyen itiraz bulunmuyor."/>
   </section>;
 }
@@ -39,6 +55,8 @@ function AppealDetail({admin,id,close,onBusy,onComplete}: {admin:AdminClient;id:
   const [detail,setDetail]=useState<AdminAppealDetailView|null>(null);
   const [failed,setFailed]=useState(false);
   const [mutating,setMutating]=useState(false);
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{heading.current?.focus();},[]);
   useEffect(()=>{
     const controller=new AbortController();
     setDetail(null);setFailed(false);
@@ -50,7 +68,7 @@ function AppealDetail({admin,id,close,onBusy,onComplete}: {admin:AdminClient;id:
     return ()=>controller.abort();
   },[admin,id]);
   return <section className="screen-stack" aria-label="Özel itiraz gerekçesi">
-    <h3>Başvuru gerekçesi</h3>
+    <h3 ref={heading} tabIndex={-1}>Başvuru gerekçesi</h3>
     <button className="kv-button kv-button--secondary" onClick={close} disabled={mutating}>Gerekçeyi kapat</button>
     {failed ? <p role="alert">İtiraz gerekçesi yüklenemedi veya artık erişilebilir değil.</p> : !detail ? <p role="status">Gerekçe yükleniyor…</p> : <>
       <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{detail.reason}</p>
