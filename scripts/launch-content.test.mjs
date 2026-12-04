@@ -36,6 +36,8 @@ test("sözleşme dışı ve sahte etkileşimli satırlar reddedilir", () => {
     (p) => { p.polls[5].id = p.polls[6].id; },
     (p) => { p.polls[7].title = p.polls[8].title.toUpperCase(); },
     (p) => { p.polls.pop(); },
+    (p) => { delete p.pack; },
+    (p) => { p.pack = "bad pack"; },
   ];
   for (const mutate of cases) {
     const broken = clone();
@@ -121,4 +123,13 @@ test("202 ayrı kaydedilir; belirsiz POST önceden işaretlenir ve ikinci çalı
     assert.deepEqual(result.results.slice(0, 2).map(r => r.result), ["QUEUED_FOR_REVIEW", "CREATED"]);
     assert.throws(() => createLaunchJournal(file, "test"), /manuel uzlaştırma/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+ test("idempotency anahtarı seçilen paket kimliğini kullanır", async () => {
+  const plan = planPublish(pack, { categoryIdBySlug, existingTitles: pack.polls.slice(1).map(p => p.title) });
+  const result = await applyPlan(plan, { api: "http://localhost:4012", web: "http://localhost:3000", cookie: "kv_session=test", pack: "launch-v2", fetchImpl: async (url, init) => {
+    assert.equal(init.headers["idempotency-key"], "launch-v2-launch-01");
+    return new Response(JSON.stringify({ data: { id: "active", publicId: "public", status: "ACTIVE" } }), { status: 201 });
+  } });
+  assert.equal(result.ok, true);
 });

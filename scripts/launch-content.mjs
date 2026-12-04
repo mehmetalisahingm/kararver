@@ -49,6 +49,7 @@ const lower = (text) => text.toLocaleLowerCase("tr").replaceAll("ı", "i").norma
 /** Paket kuralları. `categories`: slug → ad. Dönen hatalar boşsa paket yayına hazırdır (insan moderasyonu ayrıca gerekir). */
 export function validatePack(pack, categories = seedCategories()) {
   const errors = [];
+  if (typeof pack?.pack !== "string" || !/^[a-z0-9-]{1,64}$/.test(pack.pack)) errors.push("paket kimliği geçersiz");
   const polls = Array.isArray(pack?.polls) ? pack.polls : [];
   if (polls.length !== EXPECTED_COUNT) errors.push(`paket ${EXPECTED_COUNT} anket içermeli, ${polls.length} var`);
   const schema = getEndpoint("polls.create").request.body;
@@ -179,6 +180,7 @@ if (import.meta.main) {
   }
   const cookie = process.env.KV_SESSION_COOKIE;
   if (values.apply) await assertAuthor({ api, web, cookie, author: values.author });
+  // Resmi içerik hesabının ilk 100 public anketi; gizli/incelemedeki kayıtları yerel günlük korur.
   const existingTitles = values.author ? (await readJson(`${api}/v1/profiles/${encodeURIComponent(values.author)}/polls?limit=100`)).data.map((p) => p.title) : [];
   const plan = planPublish(pack, { categoryIdBySlug, existingTitles });
   for (const row of plan.rows) console.log(`${row.action === "create" ? "OLUŞTUR" : "ATLA   "} ${row.id}`);
@@ -193,7 +195,7 @@ if (import.meta.main) {
   const journal = fileURLToPath(new URL("../launch-results.json", import.meta.url));
   if (resolve(values.out) !== resolve("launch-results.json") && resolve(values.out) !== journal) throw new Error("--out sabit yayın günlüğünü değiştiremez");
   const record = createLaunchJournal(journal, pack.pack);
-  const outcome = await applyPlan(plan, { api, web, cookie, record });
+  const outcome = await applyPlan(plan, { api, web, cookie, pack: pack.pack, record });
   record({ ...outcome, state: outcome.ok ? "COMPLETE" : "FAILED", at: new Date().toISOString() });
   for (const r of outcome.results) console.log(`${r.result.padEnd(16)} ${r.id}${r.status ? ` ${r.status}` : ""}`);
   console.log(outcome.ok ? "PASS yayın planı uygulandı; ACTIVE ve görünürlük kanıtı ayrıca alınmalı." : "FAIL ilk hatada durdu; başarılı kimlikler sonuç dosyasında.");
