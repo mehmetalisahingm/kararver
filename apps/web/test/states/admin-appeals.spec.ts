@@ -22,3 +22,19 @@ test("community moderator cannot open global appeal queue",async({page})=>{
   await expect(page.getByRole("heading",{name:"Bu bölüm için yetkin yok"})).toBeVisible();
   expect(reads).toBe(0);
 });
+
+test("appeal reason is fetched only on demand and cleared on close",async({page})=>{
+  const mock=await api(page);let reads=0;
+  mock.handlers.set("admin.moderation.appeals.detail",r=>{reads++;return r.fulfill({json:sample("admin.moderation.appeals.detail")});});
+  await page.goto("/admin/appeals");
+  const open=page.getByRole("button",{name:/itiraz gerekçesini aç/i});
+  await expect(open).toBeVisible();
+  expect(reads).toBe(0);
+  await open.click();
+  const detail=page.getByRole("region",{name:"Özel itiraz gerekçesi"});
+  await expect(detail.getByText("Sentetik inceleme gerekçesi.",{exact:true})).toBeVisible();
+  expect(reads).toBe(1);
+  await detail.getByRole("button",{name:"Gerekçeyi kapat"}).click();
+  await expect(detail).toHaveCount(0);
+  expect(mock.unexpected).toEqual([]);
+});

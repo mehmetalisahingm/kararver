@@ -45,6 +45,13 @@ export function registerMyModerationAppealRoutes(
     })), page: { nextCursor, hasMore: nextCursor !== null } } };
   });
 
+  route("admin.moderation.appeals.detail", async ({ viewer, params, request, moderationScope }) => {
+    if (!(await moderationScope()).all) throw new ApiError("FORBIDDEN", "İtiraz gerekçesi yalnız yöneticilere açıktır.");
+    const detail = await deps.store.readPendingDetail({ rejectionActionId: params.id, actorId: viewer!.id, requestId: request.id });
+    if (!detail) throw new ApiError("NOT_FOUND", "Bekleyen itiraz bulunamadı.");
+    return { status: 200, body: { data: { ...detail, filedAt: detail.filedAt.toISOString() } } };
+  });
+
   const rejectionView = (r: { rejectionActionId: string; resolvedAt: Date; reason: string }) => ({
     rejectionActionId: r.rejectionActionId, resolvedAt: r.resolvedAt.toISOString(),
     outcome: "REJECTED", reason: r.reason,

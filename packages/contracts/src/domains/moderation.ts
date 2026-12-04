@@ -610,6 +610,7 @@ export const AdminAppealQueueItem = z.strictObject({
   rejectionActionId: Id, pollId: Id, filedAt: Timestamp, resolutionTargetAt: Timestamp,
   urgency: z.enum(["OPEN", "DUE_SOON", "OVERDUE"]),
 });
+export const AdminAppealDetail = z.strictObject({ rejectionActionId: Id, pollId: Id, filedAt: Timestamp, reason: z.string().min(1).max(1000) });
 export const AcceptedModerationAppealReceipt = z.strictObject({
   rejectionActionId: Id, pollId: Id, resolvedAt: Timestamp,
   outcome: z.literal("ACCEPTED"), message: z.string(),
@@ -620,6 +621,15 @@ export const RejectedModerationAppealReceipt = z.strictObject({
   rejectionActionId: Id, resolvedAt: Timestamp, outcome: z.literal("REJECTED"), reason: AppealRejectionReason,
 });
 export const moderationEndpoints = [
+  defineEndpoint({
+    id: "admin.moderation.appeals.detail", domain: "moderation", method: "GET",
+    path: "/admin/moderation/appeals/:id", summary: "Bekleyen tek itirazın gerekçesini denetimli oku",
+    auth: "admin", provider: moderation, consumers: adminUi, unblocks: ["#290", "#327"],
+    availability: { status: "ready" }, request: { params: IdParams },
+    responses: { 200: dataOf(AdminAppealDetail) }, errors: ["NOT_FOUND", "FORBIDDEN"],
+    idempotency: "none", cache: "private",
+    notes: ["ADMIN+; yalnız bekleyen geçerli başvuru; silinmiş hesap ve sonuçlanmış kayıt dönmez. Okuma audit kaydı içerik metnini taşımaz."],
+  }),
   defineEndpoint({
     id: "admin.moderation.appeals.reject", domain: "moderation", method: "POST",
     path: "/admin/moderation/appeals/:id/reject", summary: "İtirazı gerekçe koduyla sonuçlandır",
