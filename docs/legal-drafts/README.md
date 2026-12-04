@@ -54,14 +54,14 @@ Hukuki sebep sütunu **öneridir**. KVKK m.5/6 şartının her satır için ger�
 
 | # | Veri | Amaç | Önerilen hukuki sebep (m.5/2) | Alıcı / sağlayıcı (staging) | Saklama |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Hesap: e-posta, kullanıcı adı, görünen ad, parola özeti, 18+ beyan zamanı | Hesap açma, giriş, hizmet sunumu | (c) sözleşmenin kurulması/ifası | Veritabanı: Neon ⟦DOĞRULA: bölge⟧; API: Render Frankfurt | Hesap silinene kadar; silmede #181 kuralı |
+| 1 | Hesap: e-posta, kullanıcı adı, görünen ad, parola özeti, 18+ beyan zamanı | Hesap açma, giriş, hizmet sunumu | (c) sözleşmenin kurulması/ifası | Veritabanı: Neon AWS `eu-central-1` (staging teyitli); API: Render Frankfurt (staging teyitli). ⟦DOĞRULA: production bölgesi⟧ | Hesap silinene kadar; silmede #181 kuralı |
 | 2 | Oturum: IP, tarayıcı bilgisi, oturum zamanları; MFA materyali (şifreli/özetli) | Hesap güvenliği, yetkisiz erişimin önlenmesi | (f) meşru menfaat ⟦KARAR: hukuk⟧ | Neon, Render | ⟦KARAR: oturum kayıtlarının süresi⟧; çerez 30 gün |
 | 3 | İçerik: anket, seçenek, yorum, oy, tepki, topluluk | Ürünün temel işlevi; sonuçların gösterimi | (c) sözleşmenin ifası | Neon, Render, Vercel | Hesap silinene ya da içerik silinene kadar; oylar silmede toplulaştırılır |
 | 4 | Görseller ve moderasyon kopyaları | Yükleme, otomatik ve insan moderasyonu, yayın | (c); moderasyon için (f) ⟦KARAR⟧ | Neon Object Storage `eu-central-1` | ⟦KARAR: reddedilen görsel saklama süresi⟧ |
 | 5 | Rapor, yaptırım, itiraz, puan defteri | Kötüye kullanımı önleme, kararların ve itirazların izlenmesi | (f) meşru menfaat; itiraz için (c) | Neon, Render | ⟦KARAR: rapor/yaptırım saklama süresi⟧ |
 | 6 | Denetim kayıtları (yetkili işlemleri) | Yönetici işlemlerinin hesap verebilirliği | (f) meşru menfaat; imha kaydı için (ç) hukuki yükümlülük | Neon | Imha kaydı en az 3 yıl; diğerleri ⟦KARAR⟧ |
 | 7 | İşlemsel e-posta (doğrulama, sıfırlama, güvenlik, veri paketi) | Hesap ve veri hakları işlemleri | (c) | ⟦KARAR: production e-posta sağlayıcısı⟧ | ⟦DOĞRULA: sağlayıcı log süresi⟧ |
-| 8 | Şifreli veritabanı yedeği | Afet sonrası kurtarma | (f) meşru menfaat ⟦KARAR⟧ | ⟦KARAR: #311 özel yedek deposu⟧ | En fazla 30 gün |
+| 8 | Şifreli veritabanı yedeği | Afet sonrası kurtarma | (f) meşru menfaat ⟦KARAR⟧ | GitHub private yedek deposu kurulu; gerçek yedekleme kapalı (#311). ⟦KARAR: aktarım şartı ve etkinleştirme⟧ | En fazla 30 gün |
 | 9 | Trafik ve sunucu kayıtları (IP, tarayıcı, çerez) | Barındırma, ağ güvenliği, hata teşhisi | (f) meşru menfaat | Vercel ⟦DOĞRULA: bölge⟧, Render, Neon | ⟦DOĞRULA: sağlayıcı log süresi⟧ |
 | 10 | Hata kayıtları (başarısız bildirim gönderimleri) | Teknik hata teşhisi | (f) meşru menfaat | Neon | En fazla 30 gün |
 | 11 | İsteğe bağlı kaynak ölçümü (paylaşım kimliği) | Paylaşım bağlantısının etkisini ölçme | m.5/1 açık rıza ⟦KARAR: hukuk; tercih paneliyle⟧ | Yalnız kullanıcının tarayıcısı | En fazla 30 gün |
@@ -91,3 +91,8 @@ Hukuki sebep sütunu **öneridir**. KVKK m.5/6 şartının her satır için ger�
 5. Mert, aynı sürümde metin ile gerçek davranışı (silme, itiraz, çerez, 18+) #53'te karşılaştırır.
 
 Bu taslak #285, #284 veya #54'ü kapatmaz. **Public NO-GO sürer.**
+
+### 4 Aralık teknik envanter doğrulaması (staging; hukuk onayı değil)
+- Neon staging projesi: AWS `aws-eu-central-1`, PostgreSQL 18; Render API: Frankfurt, Free, autoDeploy=no. Bunlar panel API kayıtlarıyla doğrulandı. Üretim veri konumu, alt işleyenler, erişim/log konumları ve aktarım şartları bu bölge bilgisiyle kanıtlanmış olmaz.
+- Vercel üzerinde yalnız doğrulanmış `kararver-staging.vercel.app` domaini görüldü; fonksiyon bölgesi, log ve aktarım koşulları açık. Vercel staging projesi production etiketi public V1 onayı değildir.
+- Özel GitHub yedek deposu kurulu; telefon PEM kurtarma ve mevcut ücretsiz kota kanıtları #375'te. Gerçek şifreli yedek/restore henüz doğrulanmadı; etkinleştirme ve hukuki aktarım kapıları açık.

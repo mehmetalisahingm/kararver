@@ -58,11 +58,11 @@ Kişisel verilerinizi yalnız hizmeti sunmak için kullandığımız altyapı sa
 
 | Sağlayıcı | Rolü | Bölge |
 | --- | --- | --- |
-| Neon | Veritabanı ve görsel depolama | ⟦DOĞRULA: veritabanı bölgesi⟧; görsel depolama AB (Frankfurt, `eu-central-1`) |
+| Neon | Veritabanı ve görsel depolama | Staging: AB (Frankfurt, AWS `eu-central-1`); görsel depolama AB (Frankfurt, `eu-central-1`). ⟦DOĞRULA: production bölgesi⟧ |
 | Render | Uygulama sunucusu ve arka plan işleri | AB (Frankfurt) |
 | Vercel | Web sitesi ve istek yönlendirme | ⟦DOĞRULA: fonksiyon bölgesi⟧ |
 | ⟦KARAR: production e-posta sağlayıcısı⟧ | İşlemsel e-posta gönderimi | ⟦DOĞRULA⟧ |
-| ⟦KARAR: #311 özel yedek deposu⟧ | Şifreli yedeklerin saklanması | ⟦DOĞRULA⟧ |
+| GitHub (özel yedek deposu; planlanan, henüz etkin değil) | Şifreli yedeklerin saklanması | ⟦DOĞRULA: depolama ve aktarım koşulları; #311⟧ |
 
 Bu sağlayıcıların sunucuları Türkiye dışındadır. Yurt dışına aktarım KVKK m.9'a uygun olarak ⟦KARAR: hukuk — her sağlayıcı için aktarım mekanizması (yeterlilik, standart sözleşme vb.) ve gerekiyorsa Kurula bildirim⟧ yapılır. Uygunluğu doğrulanamayan bir aktarım yapılmaz; ilgili özellik kapalı kalır.
 
