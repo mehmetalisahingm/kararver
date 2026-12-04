@@ -118,7 +118,7 @@ describe("#376 itiraz negatifleri (postgres)", { skip: backend ? false : "TEST_D
     const audits = await db.auditLog.count();
     const actions = await db.moderationAction.count({ where: { pollId } });
     assertError(await send("GET", "/admin/moderation/appeals", undefined, moderator.cookie), 403, "FORBIDDEN", "moderatör kuyruk");
-    assertError(await send("POST", `/admin/moderation/appeals/${actionId}/reject`, { reason: "Topluluk moderatörünün yetkisi olmayan ret." }, moderator.cookie), 403, "FORBIDDEN", "moderatör itiraz reddi");
+    assertError(await send("POST", `/admin/moderation/appeals/${actionId}/reject`, { reason: "CONTENT_POLICY_VIOLATION" }, moderator.cookie), 403, "FORBIDDEN", "moderatör itiraz reddi");
     const undo = await send("POST", `/admin/moderation/actions/${actionId}/undo`, { reason: "Yetkisiz geri alma denemesi", digest: "a".repeat(64) }, moderator.cookie);
     assert.ok(undo.statusCode === 403 || undo.statusCode === 404, `moderatör geri alma reddedilmeli: ${undo.statusCode} ${undo.body}`);
 
@@ -154,6 +154,30 @@ describe("#376 itiraz negatifleri (postgres)", { skip: backend ? false : "TEST_D
     assert.equal(logs.length, 1);
     assert.equal(logs[0]!.operation, "detail");
     assert.ok(!JSON.stringify(logs).includes(reason));
+  });
+
+  test("ADMIN kendi itirazını genel undo endpoint'iyle kabul edemez veya reddedemez", async () => {
+    const owner = await user();
+    const { actionId, pollId } = await deliveredRejection(owner);
+    assert.equal((await send("POST", `/me/moderation-appeals/${actionId}`, { reason: "Yanlış ret kararı olduğunu düşünüyorum." }, owner.cookie)).statusCode, 200);
+    await db.userRole.create({ data: { userId: owner.id, role: "ADMIN", grantedById: reviewer.id } });
+    const pv = await send("GET", `/admin/moderation/actions/${actionId}/undo/preview`, undefined, reviewer.cookie);
+    assert.equal(pv.statusCode, 200, pv.body);
+    assert.equal(pv.json().data.outcome, "WILL_UNDO");
+    const before = await db.moderationAction.count({ where: { pollId } });
+    const denied = await send("POST", `/admin/moderation/actions/${actionId}/undo`,
+      { reason: "Kendi itirazını kabul etme denemesi", digest: pv.json().data.digest }, owner.cookie);
+    assertError(denied, 409, "CONFLICT", "kendi itirazını kabul etme");
+    assertError(await send("POST", `/admin/moderation/appeals/${actionId}/reject`,
+      { reason: "ORIGINAL_DECISION_UPHELD" }, owner.cookie), 403, "FORBIDDEN", "kendi itirazını reddetme");
+    assert.equal(await db.moderationAction.count({ where: { pollId } }), before);
+    assert.equal((await db.poll.findUniqueOrThrow({ where: { id: pollId } })).status, "REMOVED");
+    assert.equal((await windowOf(actionId)).rejectedAt, null);
+    assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, referenceId: pollId, reason: "MODERATION_REFUND" } }), 1);
+    const accepted = await send("POST", `/admin/moderation/actions/${actionId}/undo`,
+      { reason: "Bağımsız yetkili tarafından yanlış karar düzeltildi", digest: pv.json().data.digest }, reviewer.cookie);
+    assert.equal(accepted.statusCode, 200, accepted.body);
+    assert.equal(accepted.json().data.outcome.status, "ACTIVE");
   });
 
   test("aynı kullanıcının eşzamanlı başvuruları tek başvuru üretir; sonraki tekrar gerekçeyi değiştirmez", async () => {

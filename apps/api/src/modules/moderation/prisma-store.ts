@@ -162,6 +162,9 @@ async function applyToPoll(tx: Tx, input: ApplyInput): Promise<ApplyResult> {
         where: { id: input.id },
         select: { authorId: true, author: { select: { status: true, deletedAt: true } } },
       });
+      // An ADMIN cannot decide their own appeal via the generic undo endpoint.
+      // The rejection endpoint already enforces the same conflict of interest.
+      if (author.authorId === input.actorId) return { kind: "conflict", reason: "invalid_transition" };
       // An erased, suspended, banned or otherwise restricted account cannot
       // get an old rejected poll republished as a side effect of appeal undo.
       if (author.author.deletedAt !== null) return { kind: "conflict", reason: "author_erased" };
