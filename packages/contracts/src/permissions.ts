@@ -344,6 +344,7 @@ export const endpointPermissions: Readonly<Record<string, ActionId>> = Object.fr
   "admin.moderation.appeals.reject": "moderation.appeal.reject",
   "me.moderationAppeals.rejectedReceipt": "moderation.appeal.self",
   "admin.moderation.appeals.list": "moderation.appeal.queue.read",
+  "admin.moderation.appeals.detail": "moderation.appeal.queue.read",
   "me.moderationAppeals.acceptedReceipt": "moderation.appeal.self",
   "me.moderationAppeals.get": "moderation.appeal.self",
   "me.moderationAppeals.file": "moderation.appeal.self",

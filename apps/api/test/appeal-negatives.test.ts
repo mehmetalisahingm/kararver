@@ -130,6 +130,32 @@ describe("#376 itiraz negatifleri (postgres)", { skip: backend ? false : "TEST_D
     assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, referenceId: pollId, reason: "MODERATION_REFUND" } }), 1, "iade tek kalır");
   });
 
+  test("tek dosya gerekçesi yalnız ADMIN+ için, audit metinsiz; kuyrukta gerekçe yok", async () => {
+    const owner = await user();
+    const other = await user();
+    const moderator = await user();
+    await db.userRole.create({ data: { userId: moderator.id, role: "MODERATOR", grantedById: reviewer.id } });
+    const { actionId, pollId } = await deliveredRejection(owner);
+    const detail = `/admin/moderation/appeals/${actionId}`;
+    const reason = "Sentetik özel itiraz gerekçesi; yalnız incelemede okunabilir.";
+    assert.equal((await send("GET", detail, undefined, reviewer.cookie)).statusCode, 404);
+    assert.equal((await send("POST", `/me/moderation-appeals/${actionId}`, { reason }, owner.cookie)).statusCode, 200);
+    assert.equal((await send("GET", detail)).statusCode, 401);
+    for (const u of [owner, other, moderator]) assert.equal((await send("GET", detail, undefined, u.cookie)).statusCode, 403);
+    const queue = await send("GET", "/admin/moderation/appeals", undefined, reviewer.cookie);
+    assert.equal(queue.statusCode, 200, queue.body);
+    assert.ok(!queue.body.includes(reason));
+    const read = await send("GET", detail, undefined, reviewer.cookie);
+    assert.equal(read.statusCode, 200, read.body);
+    assert.equal(read.json().data.reason, reason);
+    assert.equal(read.json().data.pollId, pollId);
+    assert.equal(read.json().data.rejectionActionId, actionId);
+    const logs = await db.auditLog.findMany({ where: { actorId: reviewer.id, action: "moderation.appeal.queue.read", targetId: pollId } });
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0]!.operation, "detail");
+    assert.ok(!JSON.stringify(logs).includes(reason));
+  });
+
   test("aynı kullanıcının eşzamanlı başvuruları tek başvuru üretir; sonraki tekrar gerekçeyi değiştirmez", async () => {
     const owner = await user();
     const { actionId } = await deliveredRejection(owner);

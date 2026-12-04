@@ -86,6 +86,7 @@ export const auditOperations: Readonly<Partial<Record<ActionId, readonly string[
   "report.resolve": ["actioned", "dismissed"],
   // #183 yüksek hacimli toplu moderasyon için ikinci onay: talep (aktör = başlatan), onay/ret (aktör = ikinci onaycı), geri çekme (başlatan).
   "moderation.appeal.reject": ["reject"],
+  "moderation.appeal.queue.read": ["detail"],
   "moderation.bulk.approve": ["request", "approve", "reject"],
   "moderation.bulk.cancel": ["cancel"],
   "moderation.poll.apply": moderationOps,

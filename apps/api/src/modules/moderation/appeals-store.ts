@@ -28,8 +28,10 @@ export type AppealFileResult =
   | { kind: "not_reviewable" };
 
 export type AppealQueueRow = { rejectionActionId: string; pollId: string; filedAt: Date };
+export type AppealDetail = { rejectionActionId: string; pollId: string; filedAt: Date; reason: string };
 export type AppealAcceptedReceipt = { rejectionActionId: string; pollId: string; resolvedAt: Date };
 export interface ModerationAppealStore {
+  readPendingDetail(input: { rejectionActionId: string; actorId: string; requestId: string }): Promise<AppealDetail | null>;
   reject(input: { rejectionActionId: string; actorId: string; reason: ReasonCode; requestId: string }): Promise<RejectResult>;
   getRejected(userId: string, rejectionActionId: string): Promise<RejectedReceipt | null>;
   getAccepted(userId: string, rejectionActionId: string): Promise<AppealAcceptedReceipt | null>;
@@ -78,6 +80,42 @@ export function createPrismaModerationAppealStore(prisma: PrismaClient, options:
         ORDER BY w.filed_at ASC, w.rejection_action_id ASC
         LIMIT ${limit}`;
       return { rows, evaluatedAt: await dbNow(prisma) };
+    },
+    async readPendingDetail({ rejectionActionId, actorId, requestId }) {
+      return prisma.$transaction(async tx => {
+        const initial = await tx.moderationAppealWindow.findUnique({
+          where: { rejectionActionId }, select: { recipientId: true, rejection: { select: { pollId: true } } },
+        });
+        if (!initial?.rejection.pollId || initial.recipientId === actorId) return null;
+        // Serialize with account erasure and moderation using the same user -> poll order.
+        const [recipient] = await tx.$queryRaw<Array<{ deleted: boolean }>>`
+          SELECT deleted_at IS NOT NULL AS deleted FROM users WHERE id = ${initial.recipientId}::uuid FOR NO KEY UPDATE`;
+        if (!recipient || recipient.deleted) return null;
+        const [poll] = await tx.$queryRaw<Array<{ status: string; author_id: string }>>`
+          SELECT status::text, author_id::text FROM polls WHERE id = ${initial.rejection.pollId}::uuid FOR UPDATE`;
+        if (!poll || poll.status !== "REMOVED" || poll.author_id !== initial.recipientId) return null;
+        const [row] = await tx.$queryRaw<AppealDetail[]>`
+          SELECT w.rejection_action_id::text AS "rejectionActionId", m.poll_id::text AS "pollId",
+            w.filed_at AS "filedAt", w.filed_reason AS reason
+          FROM moderation_appeal_windows w
+          JOIN moderation_actions m ON m.id = w.rejection_action_id
+          WHERE w.rejection_action_id = ${rejectionActionId}::uuid AND w.recipient_id = ${initial.recipientId}::uuid
+            AND w.filed_at BETWEEN w.delivered_at AND w.deadline_at
+            AND w.filed_reason IS NOT NULL AND w.rejected_at IS NULL
+            AND m.action = 'REMOVE' AND m.from_status = 'UNDER_REVIEW' AND m.to_status = 'REMOVED' AND m.undo_of_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM moderation_actions later WHERE later.poll_id=m.poll_id
+              AND (later.created_at, later.id) > (m.created_at,m.id))
+            AND EXISTS (SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+              WHERE u.id=${actorId}::uuid AND u.deleted_at IS NULL AND u.status='ACTIVE'
+                AND r.role IN ('ADMIN','SUPER_ADMIN'))
+          FOR UPDATE OF w`;
+        if (!row) return null;
+        // Never copy the user's free text into immutable audit records.
+        await writeAudit(tx, { source: "API", actorId, action: "moderation.appeal.queue.read",
+          operation: "detail", target: { type: "POLL", id: row.pollId },
+          after: { rejectionActionId }, requestId, at: await dbNow(tx) });
+        return row;
+      });
     },
     async getAccepted(userId, rejectionActionId) {
       // Only an immutable audited RESTORE linked to a timely filed appeal
