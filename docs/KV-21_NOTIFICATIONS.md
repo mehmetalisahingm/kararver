@@ -44,7 +44,7 @@ Tercih ve sessize alma (`notifications.preferences.*`, `notifications.mutes.*`):
 ## 4. Kararlar (2026-10-03)
 
 - **Yaptırım bildirimi (KV-04 açık konu 5):** `WARNING` ve `RESTRICT_COMMENTS` / `RESTRICT_POSTING` bildirim gönderir (kullanıcı uyarıldığını/kısıtlandığını bilmeli); `SUSPEND` / `BAN` göndermez (kullanıcı girişte hatayı görür). PR-3'te yeni bildirim tipi ve `sanction.applied` tüketicisiyle uygulanır (contracts minor).
-- **Saklama:** okunmuş bildirim 90 gün; okunmamış silinmez. Outbox 30 gün, yalnız işlenmiş satırlar silinir, işlenmemiş satır asla (PR-2).
+- **Saklama:** okunmuş bildirim 90 gün; okunmamış silinmez. Outbox 30 gün, yalnız işlenmiş satırlar silinir, işlenmemiş satır asla (PR-2). **Güncelleme 2026-12-04 (#285):** `DEAD` teslimli ve ayrıştırılamamış olaylar da dağıtımdan 30 gün sonra silinir; `PENDING` ve dağıtılmamış olay yine asla (§5 Saklama).
 - **Ürün kararları (Mehmet onayladı, 2026-10-04; PR-3'te uygulanır):**
   - **`poll.closed` ve karar güncellemesi (`decision.updated`):** anketin bütün geçerli oy verenlerine bildirim. Alıcılar teslimde DB'den çözülür ve 1000'lik dilimlerle yazılır (fan-out); olay başına en fazla 50 000 alıcı.
   - **Topluluk öne çıkarma (`community.featured`):** üyelere bildirim **yok**.
@@ -90,7 +90,9 @@ WHERE event_id = '<olay>' AND consumer = '<tüketici>' AND status = 'DEAD';
 
 **pg-boss:** `events.dispatch` kuyruğu `stately` (en fazla 1 aktif + 1 bekleyen), dakikalık cron; her job 90 sn boyunca dağıt → işle döngüsünü çalıştırır (iş yokken 1 sn bekler, kapanışta durdurma sinyalini dinler). Döngü dakikadan uzun olduğu için sonraki cron job'u hazır bekler: dağıtım kesintisiz, gecikme ≈ 1 sn. `SKIP LOCKED` birden fazla dağıtıcıyı yine de güvenli kılar (testli: iki eşzamanlı dağıtıcı/işleyici, 200 olay, her teslim tam bir kez).
 
-**Saklama:** `events.cleanup`, her gün 03:30 Europe/Istanbul, 5000'lik dilimlerle: bütün teslimleri `DONE` olan ve son `DONE`'u (teslimsiz olayda dağıtım anı) 30 günden eski olaylar silinir. Dağıtılmamış, ayrıştırılamamış, `PENDING` veya `DEAD` teslimi olan olay asla silinmez. Her çalışmada `DEAD` teslim, 10 dk'dan eski `PENDING`, 10 dk'dan eski dağıtılmamış ve ayrıştırılamamış olay sayısı loglanır; biri 0'dan büyükse `warn`.
+**Saklama:** `events.cleanup`, her gün 03:30 Europe/Istanbul, 5000'lik dilimlerle: bütün teslimleri `DONE` olan ve son `DONE`'u (teslimsiz olayda dağıtım anı) 30 günden eski olaylar silinir. Hata kaydı (#285): ayrıştırılamamış olay ve en az bir teslimi `DEAD` olan olay (karışık `DONE` + `DEAD` dahil), dağıtımdan 30 gün sonra silinir; bütün tüketicilere aynı süre, muafiyet yok. Silmeden önce süresi dolan `DEAD` teslimler tüketici bazında `warn` ile loglanır (`events.cleanup hata kaydı süresi doldu`, `expiredDeadByConsumer`). Dağıtılmamış veya `PENDING` teslimi olan olay asla silinmez. Her çalışmada `DEAD` teslim, 10 dk'dan eski `PENDING`, 10 dk'dan eski dağıtılmamış ve ayrıştırılamamış olay sayısı loglanır; biri 0'dan büyükse `warn`.
+
+**Runbook (DEAD uyarısı):** `events.cleanup bitti` `warn` verip `dead > 0` gösteriyorsa: DEAD olay 30 günde silinir, kanıt o süre içinde alınmalıdır. Puan tüketicisinde (`points`) DEAD görülürse önce puan ledger'ı kontrol edilir (verilmemiş puan olabilir); trend tüketicisinde trend tablosu. Hata metni (`last_error`) kişisel veri içerebilir; GitHub'a ham yazılmaz, yalnız tüketici adı ve sayı yazılır.
 
 **Tüketici kaydı:** `productionConsumers` (`jobs/events/registry.ts`; PR-3'ten beri `notifications`, §6). Tüketici yalnız kayıt olduktan sonra dağıtılan olayları alır; geriye dönük teslim yoktur.
 

@@ -501,7 +501,7 @@ Hangi işlemin gerekçe istediği, izinli türler ve hassas alan yasağı işlem
 | `domain_events.id` | Olay kimliği: UUIDv7, producer üretir (`newEventId(now)`), retry boyunca değişmez |
 | `type`, `version`, `occurred_at`, `actor_id`, `subject_type`, `subject_id`, `payload` | KV-04 zarfı. `actor_id` NULL = sistem olayı. `subject_id` `SETTING`'de ayar anahtarıdır |
 | `natural_key` | contracts `naturalKey(event)`; tanımsızsa NULL. UNIQUE: aynı iş olgusu ikinci kez yazılmaz (`writeEvent` → `written: false`) |
-| `dispatched_at`, `dispatch_error` | Dağıtıcı doldurur. `dispatch_error` = satır olaya ayrıştırılamadı (teslim açılmaz, satır silinmez) |
+| `dispatched_at`, `dispatch_error` | Dağıtıcı doldurur. `dispatch_error` = satır olaya ayrıştırılamadı (teslim açılmaz; satır 30 gün sonra silinir, aşağıda Saklama) |
 | `domain_event_deliveries (event_id, consumer)` | Tüketici başına teslim; PK contracts `dedupeKey(event, consumer)` kapsamı |
 | `status`, `attempts`, `next_attempt_at`, `last_error`, `processed_at` | `PENDING` → `DONE` veya `DEAD`. `next_attempt_at` hem vade hem kiradır |
 
@@ -517,7 +517,11 @@ Hangi işlemin gerekçe istediği, izinli türler ve hassas alan yasağı işlem
 
 **Dağıtım ve teslim** (ayrıntı [`KV-21_NOTIFICATIONS.md`](./KV-21_NOTIFICATIONS.md) §5): dağıtıcı dağıtılmamış olayları `FOR UPDATE SKIP LOCKED` ile alır ve kayıtlı tüketiciler için teslim satırı açar; işleyici vadesi gelen teslimi kiralar (deneme +1, vade = kira sonu), tüketicinin yazdıkları teslimin `DONE` işaretiyle aynı transaction'da commit olur. 8 deneme, üstel bekleme, sonunda `DEAD`. Teslim en az bir kezdir; sıralama garantisi yoktur.
 
-**Saklama:** bütün teslimleri `DONE` olan olay, son `DONE`'dan (teslimsiz olayda dağıtımdan) 30 gün sonra günlük job'la silinir. Dağıtılmamış, ayrıştırılamamış ya da `PENDING`/`DEAD` teslimi olan olay asla otomatik silinmez. `natural_key` koruması bu yüzden saklama süresince geçerlidir; kalıcı koruma tüketicinin kendi anahtarıdır (ör. §9.3 `dedupe_key`).
+**Saklama:** günlük job (`events.cleanup`) iki kuralla siler, ikisi de 30 gün:
+- Bütün teslimleri `DONE` olan olay, son `DONE`'dan (teslimsiz olayda dağıtımdan) 30 gün sonra.
+- **Hata kaydı (#285, Mehmet 2 Aralık):** ayrıştırılamamış olay (`dispatch_error`) ya da en az bir teslimi `DEAD` olan olay, dağıtımdan (`dispatched_at`) 30 gün sonra. Karışık olay (`DONE` + `DEAD`) bu kurala girer. Bütün tüketicilere aynı süre uygulanır. Teslim satırları ve `last_error` cascade ile gider; `payload` (`actor_id`, `subject_id`) da olayla birlikte gider. Silmeden önce süresi dolan `DEAD` teslimler tüketici bazında loglanır.
+- **Asla otomatik silinmez:** dağıtılmamış olay ve `PENDING` teslimi olan olay; bunlar hata değil, bekleyen iştir. `audit_logs` bu job'un kapsamında değildir.
+- **Hukuki bekletme yok (bilinçli):** 30 gün kesin sınırdır; olay satırında muafiyet sütunu yoktur. İnceleme gerekiyorsa delil `domain_events` hata kaydında değil, audit ve izole yedekte tutulur. İleride hukuki bekletme (legal hold) kararı çıkarsa ayrı PR'da eklenir (Mert, #285 4 Aralık). `natural_key` koruması bu yüzden saklama süresince geçerlidir; kalıcı koruma tüketicinin kendi anahtarıdır (ör. §9.3 `dedupe_key`).
 
 **Index'ler:** partial `domain_events_undispatched_idx (id) WHERE dispatched_at IS NULL` (dağıtma kuyruğu), `domain_events_dispatched_at_idx (dispatched_at) WHERE dispatched_at IS NOT NULL AND dispatch_error IS NULL` (saklama), `domain_events_poll_expired_idx (occurred_at) WHERE type = 'poll.closed' AND actor_id IS NULL` (worker `polls.expire` alt sınırı, KV-21 PR-4a), `domain_event_deliveries_due_idx (next_attempt_at) WHERE status = 'PENDING'` (işleme kuyruğu), `domain_event_deliveries_dead_idx (event_id) WHERE status = 'DEAD'` (izleme); UNIQUE `natural_key`.
 
