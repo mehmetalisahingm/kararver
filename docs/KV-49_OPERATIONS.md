@@ -68,7 +68,7 @@
 
 | Ne | Nasıl |
 |---|---|
-| API ve veritabanı ayakta mı | `/health`: DB erişilemiyorsa HTTP 503 ve `database.status: down`. Render açılış/migration kapısı ve `staging-monitor` bunu kontrol eder. GitHub zamanlanmış iş aralıkları sürekli uptime garantisi sağlamaz; harici uptime izleme kararı #51'de açıktır. |
+| API ve veritabanı ayakta mı | `/health`: DB erişilemiyorsa HTTP 503 ve `database.status: down`. Render açılış/migration kapısı ve `staging-monitor` bunu kontrol eder. GitHub zamanlanmış iş aralıkları sürekli uptime garantisi sağlamaz: `*/30` cron'u Kasım 2026'da günde yalnız 2–4 koşu verdi (6–12 saat aralık; 2–3 Aralık'ta 26 saat boşluk). Cron yoğun olmayan dakikalara (13/43) alındı; bu sıklığı artırabilir ama garanti etmez. Gerçek uptime izleme için harici izleme kararı #51'de açıktır (ücretsiz, hesap açmak owner onayı ister; Render Free'de sık ping uyumayı engeller ve 750 saatlik kotayı tüketir). |
 | Worker çalışıyor mu | `/health` → `worker`: heartbeat yaşı ≤ 3 dk `ready`, ≤ 10 dk `stale` (`status: degraded`, 200), daha eski `stale` + **503** `down`. Aynı serviste (launcher `WORKER_HEARTBEAT_EXPECTED=true` verir) açılıştan 2 dk sonra heartbeat hiç yoksa `missing` + 503. Heartbeat beklenmiyorsa (ayrı servis) `unknown` ve 200; "bilinmiyor" deploy'u engellemez. |
 | Çalışan sürüm | `/health` → `release.sha` |
 | Web ayakta ve doğru build mi | `staging-monitor` web ana sayfasını (`STAGING_WEB_URL`, varsayılan Vercel staging) yönlendirmeleri izleyerek açar: 200 dışı yanıt ya da sayfada `"demo":true` (demo build, #187) alarmdır. API sağlıklıyken web çökmüşse ya da yanlış build yayındaysa da alarm çıkar. |
