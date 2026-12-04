@@ -1,7 +1,7 @@
 name: Backup code validation
 # #186 / #311 — public repoda YALNIZ secret'sız doğrulama. Owner kararı (7 Kasım 2026): gerçek DB yedeği bu public repoda
 # çalışmaz ve artifact'ı buraya konmaz; gece işi ayrı PRIVATE yedek reposunda koşar (şablon: ops/private-backup-repo/).
-# Bu iş secret'a erişmez, veritabanına bağlanmaz; yedek kodunun birim testlerini ve şu kapıyı denetler:
+# Bu workflow gerçek DB veya yedek secret'ına erişmez; statik kapılar ve geçici sentetik PG18 tatbikatı çalışır:
 #   - public .github/workflows altında DB yedek secret'ı kullanan iş YOK;
 #   - private şablon "yalnız private repoda çalış" adımını taşıyor.
 on:
@@ -9,6 +9,10 @@ on:
     paths:
       - .github/workflows/**
       - ops/private-backup-repo/**
+      - packages/db/ops/**
+      - packages/db/test/ops.test.ts
+      - apps/api/test/restore-drill.test.ts
+      - packages/db/prisma/**
       - apps/worker/scripts/scheduled-backup.ts
       - apps/worker/scripts/record-backup-run.ts
       - apps/worker/src/jobs/backup/**
@@ -19,6 +23,10 @@ on:
     paths:
       - .github/workflows/**
       - ops/private-backup-repo/**
+      - packages/db/ops/**
+      - packages/db/test/ops.test.ts
+      - apps/api/test/restore-drill.test.ts
+      - packages/db/prisma/**
       - apps/worker/src/jobs/backup/**
 permissions:
   contents: read
@@ -58,3 +66,62 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile --filter "@kararver/worker..."
       - run: cd apps/worker && node --test test/directory-upload.test.ts test/scheduled-backup.test.ts
+  synthetic-restore-pg18:
+    # Only synthetic data in an ephemeral service. No external DB, secrets, artifacts or deploy.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18.1-alpine
+        env:
+          POSTGRES_USER: kararver
+          POSTGRES_PASSWORD: kararver_local
+          POSTGRES_DB: kararver
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U kararver -d kararver"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://kararver:kararver_local@127.0.0.1:5432/kararver_ci_test
+      DATABASE_URL: postgresql://kararver:kararver_local@127.0.0.1:5432/kararver_ci_test
+      PG_BIN: /usr/lib/postgresql/18/bin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - run: pnpm install --frozen-lockfile --filter "@kararver/api..." --filter "@kararver/worker..."
+      - name: PostgreSQL 18 istemcisi (resmî PGDG)
+        run: |
+          sudo apt-get update
+          set -euo pipefail
+          sudo apt-get install -y postgresql-common ca-certificates curl gnupg
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail --silent --show-error https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          # Same fail-closed PGDG trust rule as #407: one primary key only.
+          keys="$(gpg --batch --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc)"
+          n="$(printf '%s\n' "$keys" | awk -F: '$1 == "pub"' | wc -l)"
+          fpr="$(printf '%s\n' "$keys" | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; exit }')"
+          if [ "$n" -ne 1 ] || [ "$fpr" != "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8" ]; then
+            echo "::error::PGDG key verification failed"; exit 1
+          fi
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/kararver-pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-18
+          "$PG_BIN/pg_dump" --version | grep -E 'PostgreSQL\) 18\.'
+          "$PG_BIN/pg_restore" --version | grep -E 'PostgreSQL\) 18\.'
+      - name: Verify synthetic PostgreSQL server major
+        run: |
+          set -euo pipefail
+          PGPASSWORD=kararver_local "$PG_BIN/psql" -h 127.0.0.1 -U kararver -d postgres -Atc 'SHOW server_version_num' | grep -Ex '18[0-9]{4}'
+      - name: Isolated PG18 encrypted backup, restore, migration and erasure replay
+        working-directory: apps/api
+        run: |
+          set -euo pipefail
+          node --test --test-concurrency=1 --test-reporter=tap test/restore-drill.test.ts | tee "$RUNNER_TEMP/pg18-restore-tap.log"
+          grep -E '^[[:space:]]*ok [0-9]+ - şifreli yedek izole kopyaya döner;' "$RUNNER_TEMP/pg18-restore-tap.log" | grep -vE '# (SKIP|TODO)'
+          grep -E '^[[:space:]]*ok [0-9]+ - önceden var olan hedef adı sahiplenilmez' "$RUNNER_TEMP/pg18-restore-tap.log" | grep -vE '# (SKIP|TODO)'
