@@ -1,4 +1,6 @@
-# KV-49 (#51) staging izleme ve alarm. 30 dakikada bir (ve elle): API sağlığı, worker heartbeat'i, çalışan sürüm.
+# KV-49 (#51) staging izleme ve alarm. 30 dakikada bir istenir (ve elle): API sağlığı, worker heartbeat'i, çalışan sürüm.
+# Dakikalar :00/:30 değil 13/43: GitHub saat başındaki yoğunlukta zamanlanmış işleri geciktirip düşürebiliyor; Kasım 2026'da
+# "*/30" günde yalnız 2–4 koşu verdi, 2–3 Aralık'ta 26 saat boşluk oldu. Zamanlama yine garanti değildir (KV-49).
 # Sorun varsa "staging-alarm" etiketli tek bir açık issue açılır/güncellenir; düzelince kapatılır. Secret gerekmez
 # (yalnız public /health okunur). Ayrıntı: docs/KV-49_OPERATIONS.md "İzleme ve alarm".
 # Production: repo değişkeni PROD_API_URL (ve PROD_WEB_URL) tanımlanınca aynı kontroller "production-alarm" etiketiyle çalışır;
@@ -8,7 +10,7 @@ name: staging-monitor
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "13,43 * * * *"
   workflow_dispatch:
 
 permissions:
