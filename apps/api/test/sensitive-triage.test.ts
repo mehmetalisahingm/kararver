@@ -98,6 +98,8 @@ describe("hassas içerik envanteri (postgres)", { skip: backend && url ? false :
     }
     const parsed = JSON.parse(run.stdout.trim().split("\n").at(-1)!);
     assert.equal(parsed.readOnly, true);
+    assert.equal(parsed.textOnly, true);
+    assert.equal(parsed.zeroFindingsIsNotClearance, true);
     const csv = await readFile(out, "utf8");
     assert.ok(csv.startsWith("kind,id,pollId,status,category,field\n"));
     assert.ok(csv.includes(`poll,${ids.sensitivePoll},${ids.sensitivePoll},ACTIVE,belief,options.0.label`));

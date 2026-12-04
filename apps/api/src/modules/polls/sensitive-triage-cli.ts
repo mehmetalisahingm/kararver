@@ -39,7 +39,7 @@ try {
   const summary = await runReadOnlyTriage(prisma, async (h: TriageHit) => {
     await file?.write(`${h.kind},${h.id},${h.pollId},${h.status},${h.category},${h.field}\n`);
   });
-  console.log(JSON.stringify({ triage: "sensitive-content-v1", readOnly: true, summary }));
+  console.log(JSON.stringify({ triage: "sensitive-content-v1", readOnly: true, textOnly: true, zeroFindingsIsNotClearance: true, summary }));
 } catch (err) {
   // Prisma hataları bağlantı adresi taşıyabilir; yalnız genel kod basılır.
   console.error(JSON.stringify({ triage: "sensitive-content-v1", error: (err as { code?: string }).code ?? "triage_failed" }));

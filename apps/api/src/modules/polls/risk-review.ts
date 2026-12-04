@@ -53,6 +53,9 @@ const EXTENDED_SENSITIVE_CONTEXT = /\b(?:ms|tansiyon\w*|hipertansiyon\w*|psikolo
 const EXTENDED_PERSONAL_QUESTION = /\b(?:yaptin mi|yaptiniz mi|duzenli mi|duzensiz mi|kullaniyor(?:sun|sunuz)|gitti(?:n|niz) mi|gidiyor mu(?:sun|sunuz)|tani(?:si|sin|siniz)? aldi(?:n|niz) mi|have you ever|are you taking|do you take)\b/;
 // Explicit first-person identity options are uncertain even with a neutral title.
 const SELF_DISCLOSURE_CONTEXT = /^(?:(?:ben )?(?:kurdum|kurduz|turkum|turkuz|aleviyim|aleviyiz|sunniyim|sunniyiz|muslumanim|ateistim|geyim|gayim|lezbiyenim)|kendimi (?:alevi|sunni|kurt|turk|gey|gay|lezbiyen|musluman|ateist) (?:olarak (?:goruyorum|tanimliyorum)|hissediyorum))$/;
+export function isSensitiveSelfDisclosure(text: string): boolean {
+  return SELF_DISCLOSURE_CONTEXT.test(normalized(text));
+}
 const PERSONALLY_SENSITIVE = (text: string) => {
   const value = normalized(text);
   return (DIRECT_PERSONAL_QUESTION.test(value) || EXTENDED_PERSONAL_QUESTION.test(value)) &&
@@ -79,7 +82,7 @@ export function screenV1Publication(input: ReviewInput): ReviewDecision {
   // and addenda. Evaluate the complete context in addition to each field.
   if (detectSensitiveSurvey(input) !== null ||
       parts.some(text => SENSITIVE_CONTEXT.test(normalized(text)) || PERSONALLY_SENSITIVE(text)) ||
-      (input.options ?? []).some(option => SELF_DISCLOSURE_CONTEXT.test(normalized(option.label))) ||
+      (input.options ?? []).some(option => isSensitiveSelfDisclosure(option.label)) ||
       PERSONALLY_SENSITIVE(parts.join(" "))) signals.push("POSSIBLE_SENSITIVE_CONTEXT");
   return signals.length ? { action: "REVIEW", signals } : { action: "PUBLISH", signals: [] };
 }
