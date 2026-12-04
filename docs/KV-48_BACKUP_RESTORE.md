@@ -302,3 +302,9 @@ CI'da `pnpm test`, ops testlerini de koşar. Database işi PostgreSQL 17 `pg_dum
 ```bash
 TEST_DATABASE_URL=... PG_BIN=/path/to/postgresql-17/bin node --test apps/api/test/restore-drill.test.ts
 ```
+
+### Parola korumalı kurtarma anahtarı — 4 Aralık 2026
+
+Yerel kurtarma aracı parola korumalı PKCS#8 PEM için `--passphrase-stdin` seçeneğini destekler. Parola güvenli yerel parola girişinden UTF-8 pipe ile tek satır olarak verilir; komut argümanına, ortam değişkenine, GitHub secret'ına, dosyaya veya loga yazılmaz. TTY üzerinden açık parola girişi reddedilir; yanlış/eksik parola çıktıyı oluşturmaz. Şifrelenmiş özel anahtar ve parolası farklı güvenli çevrimdışı konumlarda saklanır. Açık anahtar dışında GitHub'a anahtar yüklenmez. Eski parolasız PEM ile uyumluluk korunur, KVBK1 biçimi değişmez. Döküm ve manifest ayrı ayrı doğrulanıp çözülür; izole restore ve silme tekrarı kabulü tamamlanmadan uygulama trafiği bu DB'ye yönlendirilmez.
+
+4 Aralık private kurulum kanıtı: preflight run 47330528160 PASS (staging login, TLS, sınırlı rol ve RSA açık anahtar biçimi); owner bütçe ekranında Actions 0 USD ve ücretli kullanım engelli. Önceki 0b586cb sentetik PG18 restore 3/3, 0 skip. Bu kanıtlar yeni birleşik adayın CI ve bağımsız onayı, offline anahtar kurtarma, gerçek artifact/restore veya #288/#291 hukuki kabul yerine geçmez. Gece işi kapalı kalır.
