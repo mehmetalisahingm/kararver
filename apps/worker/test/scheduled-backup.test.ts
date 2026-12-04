@@ -57,6 +57,31 @@ describe("yedek zarf şifrelemesi", () => {
     await assert.rejects(decryptFile(plain, `${plain}.raw.out`, privateKey), /şifreli yedek değil/);
   });
 
+  test("parola korumalı PKCS8 anahtar ve stdin CLI; yanlış/eksik parola çıktı bırakmaz", async () => {
+    const passphrase = randomBytes(24).toString("hex");
+    const pair = generateKeyPairSync("rsa", { modulusLength: 3072,
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: { type: "pkcs8", format: "pem", cipher: "aes-256-cbc", passphrase } });
+    const plain = path.join(dir, "protected-pem.dump");
+    const key = path.join(dir, "encrypted-key.pem");
+    await writeFile(plain, randomBytes(4096));
+    await writeFile(key, pair.privateKey, { mode: 0o600 });
+    await encryptFile(plain, plain + ".enc", pair.publicKey);
+    const cli = path.resolve(import.meta.dirname, "../scripts/decrypt-backup.ts");
+    const base = [cli, "--in", plain + ".enc", "--key", key, "--out", plain + ".out"];
+    for (const supplied of [undefined, "wrong", ""]) {
+      const result = spawnSync(process.execPath, supplied === undefined ? base : [...base, "--passphrase-stdin"],
+        { encoding: "utf8", input: supplied === undefined ? "" : supplied + "\n" });
+      assert.equal(result.status, 1);
+      assert.equal(existsSync(plain + ".out"), false);
+      assert.ok(!(result.stderr + result.stdout).includes(passphrase));
+    }
+    const result = spawnSync(process.execPath, [...base, "--passphrase-stdin"], { encoding: "utf8", input: passphrase + "\r\n" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(await sha256(plain + ".out"), await sha256(plain));
+    assert.ok(!(result.stderr + result.stdout).includes(passphrase));
+  });
+
   test("mevcut çıktı ve kaynak dosyalar korunur; CLI hata yolu da mevcut dosyayı silmez", async () => {
     const plain = path.join(dir, "protected.dump");
     const existing = path.join(dir, "existing.dump");
