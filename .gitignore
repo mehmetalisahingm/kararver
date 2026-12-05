@@ -60,3 +60,6 @@ apps/web/public/experiences/cabin/assets/
 apps/web/public/experiences/cabin/index.html
 apps/web/public/experiences/cabin/style.css
 apps/web/public/experiences/cabin/bundle-manifest.json
+
+# #378 içerik yayın sonucu (yerel kanıt; yayın kimlikleri commit edilmez)
+launch-results.json
