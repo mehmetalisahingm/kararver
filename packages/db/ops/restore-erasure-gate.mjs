@@ -16,6 +16,7 @@ import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { assertOpsConnectionEnvironment, assertRemoteTls } from "./pg-tools.ts";
 
 export const MAX_JOURNAL_STALENESS_MS = 10 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -52,17 +53,23 @@ export function validateJournal(bytes, signature, publicKeyPem, backupCreatedAt,
   return { sealedThrough: sealed, subjectIds: data.erasedUserIds };
 }
 
-export function assertIsolatedRestoreTarget(target, live) {
+export function assertIsolatedRestoreTarget(target, live, env = process.env) {
   if (!target) throw new Error("missing_quarantined_restore_url");
   const restored = new URL(target);
   if (!["postgresql:", "postgres:"].includes(restored.protocol)) throw new Error("not_postgres");
   if (!["localhost","127.0.0.1","[::1]"].includes(restored.hostname)) throw new Error("restore_not_local_isolated");
   if (restored.search || restored.hash) throw new Error("restore_url_query_not_allowed");
+  assertRemoteTls(target);
+  try { assertOpsConnectionEnvironment(env); } catch { throw new Error("restore_ambient_pg_environment"); }
   const name = decodeURIComponent(restored.pathname.slice(1));
   if (!/(?:restore|_test|quarantine)/i.test(name)) throw new Error("restore_db_not_quarantined");
   if (live) {
     const production = new URL(live);
-    if (restored.host === production.host && restored.pathname === production.pathname) throw new Error("restore_points_to_live_db");
+    const loopback = host => ["localhost", "127.0.0.1", "[::1]"].includes(host.toLowerCase());
+    const sameHost = restored.hostname.toLowerCase() === production.hostname.toLowerCase() ||
+      (loopback(restored.hostname) && loopback(production.hostname));
+    if (sameHost && (restored.port || "5432") === (production.port || "5432") &&
+        name === decodeURIComponent(production.pathname.slice(1))) throw new Error("restore_points_to_live_db");
   }
 }
 

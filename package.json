@@ -24,7 +24,7 @@
     "mock:dev": "pnpm --filter @kararver/mock-api run serve",
     "mock:test": "pnpm --filter @kararver/mock-api run test",
     "smoke": "node scripts/smoke.mjs",
-    "beta:test": "node --test scripts/beta-report.test.mjs",
+    "beta:test": "node --test scripts/beta-report.test.mjs scripts/launch-content.test.mjs",
     "security:test": "node --test scripts/security-acceptance.test.mjs scripts/staging-origins.test.mjs scripts/staging-session-acceptance.test.mjs scripts/staging-write-acceptance.test.mjs scripts/kv44-staging-runner.test.mjs scripts/share-preview-acceptance.test.mjs scripts/backup-ignore.test.mjs",
     "beta:report": "node scripts/beta-report.mjs",
     "outage:test": "node scripts/outage-acceptance.mjs"
