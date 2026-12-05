@@ -97,3 +97,22 @@ test("operations: emergency switches show state, last change and propagation; un
   await expect(panel.getByRole("region", { name: "Acil durum anahtarları tablosu" })).toHaveCount(0);
   expect(mock.unexpected).toEqual([]);
 });
+
+test("operations: age declaration gate is read-only and unknown on old API", async ({ page }) => {
+  const mock = await api(page);
+  const body = sample("admin.ops.status");
+  body.data.legacyAdultDeclarationEnforced = true;
+  mock.handlers.set("admin.ops.status", r => r.fulfill({ json: body }));
+  await page.goto("/admin");
+  const panel = page.getByRole("region", { name: "Operasyon durumu", exact: true });
+  const age = panel.getByRole("article").filter({ has: page.getByRole("heading", { name: "18+ beyan geçişi", exact: true }) });
+  await expect(age.getByText("Eski hesap katılım kısıtı: Etkin", { exact: true })).toBeVisible();
+  await expect(age.getByRole("button")).toHaveCount(0);
+  body.data.legacyAdultDeclarationEnforced = false;
+  await panel.getByRole("button", { name: "Operasyon verilerini yenile" }).click();
+  await expect(age.getByText("Eski hesap katılım kısıtı: Etkin değil", { exact: true })).toBeVisible();
+  delete body.data.legacyAdultDeclarationEnforced;
+  await panel.getByRole("button", { name: "Operasyon verilerini yenile" }).click();
+  await expect(age.getByText("Eski hesap katılım kısıtı: Ölçüm yok", { exact: true })).toBeVisible();
+  expect(mock.unexpected).toEqual([]);
+});
