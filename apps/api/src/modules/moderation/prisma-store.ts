@@ -3,6 +3,8 @@
 // yazma/silme ile moderasyon sayaçlarda deadlock veya çift sayım üretmez.
 import type { Prisma, PrismaClient } from "@kararver/db";
 import { writeAudit } from "../audit/write.ts";
+import { refundRejectedReviewPoints } from "../points/moderation-refund.ts";
+import { detectSensitiveSurvey } from "../polls/sensitive-policy.ts";
 import { writeEvent } from "../events/write.ts";
 import { communityOfTarget } from "./community-of.ts";
 import { listComments, listPolls } from "./content-list.ts";
@@ -83,10 +85,18 @@ async function expectationFails(tx: Tx, input: ApplyInput, currentStatus: Conten
 }
 
 async function applyToPoll(tx: Tx, input: ApplyInput): Promise<ApplyResult> {
-  const [row] = await tx.$queryRaw<{ status: ContentStatus; trend_excluded_at: Date | null; comments_closed_at: Date | null; community_id: string | null }[]>`
-    SELECT status::text AS status, trend_excluded_at, comments_closed_at, community_id::text AS community_id
+  // Account erasure, appeal intake/rejection and point changes serialize on
+  // the author before the poll. NO KEY UPDATE also permits unrelated FK
+  // key-share locks (e.g. audit actor), unlike a full FOR UPDATE on users.
+  const [owner] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT u.id::text AS id FROM users u JOIN polls p ON p.author_id = u.id
+    WHERE p.id = ${input.id}::uuid FOR NO KEY UPDATE OF u`;
+  if (!owner) return { kind: "not_found" };
+  const [row] = await tx.$queryRaw<{ author_id: string; status: ContentStatus; trend_excluded_at: Date | null; comments_closed_at: Date | null; community_id: string | null; opens_at: Date; closes_at: Date | null }[]>`
+    SELECT author_id::text AS author_id, status::text AS status, trend_excluded_at, comments_closed_at, community_id::text AS community_id, opens_at, closes_at
       FROM polls WHERE id = ${input.id}::uuid FOR UPDATE`;
   if (!row) return { kind: "not_found" };
+  if (row.author_id !== owner.id) return { kind: "conflict", reason: "removed" };
   if (await tx.accountErasure.count({ where: { user: { polls: { some: { id: input.id } } } } }))
     return { kind: "conflict", reason: "removed" };
   // Yetki, anketin okunan topluluğuna göre verildi; bu arada taşındıysa karar geçersizdir.
@@ -121,12 +131,110 @@ async function applyToPoll(tx: Tx, input: ApplyInput): Promise<ApplyResult> {
   if (next === "invalid") return { kind: "conflict", reason: "invalid_transition" };
   if (next === "same") return { kind: "unchanged", outcome: outcome(row.status, excluded) };
   if (row.status === "REMOVED" && !input.actorIsAdmin) return { kind: "forbidden", reason: "admin_required" };
+  // A rejected review poll is FREE to reinstate after a proven wrong
+  // decision. Direct RESTORE is deliberately NOT equivalent to an appeal:
+  // require an ADMIN+ version-checked single-decision undo of the ORIGINAL
+  // UNDER_REVIEW -> REMOVED action. A refunded user's 10 points stay intact.
+  let correctedRejection = false;
+  if (row.status === "REMOVED" && next === "ACTIVE") {
+    const [latest, refunded] = await Promise.all([
+      tx.moderationAction.findFirst({
+        where: { pollId: input.id },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, action: true, fromStatus: true, toStatus: true, undoOfId: true },
+      }),
+      tx.pointLedgerEntry.findFirst({
+        where: { referenceId: input.id, reason: "MODERATION_REFUND" },
+        select: { userId: true, delta: true },
+      }),
+    ]);
+    const wasReviewRejection = latest?.action === "REMOVE" &&
+      latest.fromStatus === "UNDER_REVIEW" && latest.toStatus === "REMOVED" &&
+      latest.undoOfId === null;
+    // A past refund is NEVER permission to restore arbitrary removed polls.
+    if (wasReviewRejection || refunded) {
+      if (!wasReviewRejection || !latest || !input.actorIsAdmin || !input.undoOf ||
+        input.undoOf !== latest.id || input.expect?.actionId !== latest.id ||
+        input.expect?.status !== "REMOVED") {
+        return { kind: "conflict", reason: "invalid_transition" };
+      }
+      const author = await tx.poll.findUniqueOrThrow({
+        where: { id: input.id },
+        select: { authorId: true, author: { select: { status: true, deletedAt: true } } },
+      });
+      // An ADMIN cannot decide their own appeal via the generic undo endpoint.
+      // The rejection endpoint already enforces the same conflict of interest.
+      if (author.authorId === input.actorId) return { kind: "conflict", reason: "invalid_transition" };
+      // An erased, suspended, banned or otherwise restricted account cannot
+      // get an old rejected poll republished as a side effect of appeal undo.
+      if (author.author.deletedAt !== null) return { kind: "conflict", reason: "author_erased" };
+      if (author.author.status !== "ACTIVE") return { kind: "conflict", reason: "invalid_transition" };
+      // A user-initiated corrected rejection must have a REAL confirmed
+      // notification delivery and a timely first filing. A moderator cannot
+      // invent/backdate a receipt or use a free RESTORE without an appeal.
+      const appeal = await tx.moderationAppealWindow.findUnique({
+        where: { rejectionActionId: latest.id },
+        select: { recipientId: true, deliveredAt: true, deadlineAt: true, filedAt: true, rejectedAt: true },
+      });
+      if (!appeal || appeal.rejectedAt || appeal.recipientId !== author.authorId || !appeal.filedAt ||
+          appeal.filedAt < appeal.deliveredAt || appeal.filedAt > appeal.deadlineAt) {
+        return { kind: "conflict", reason: "invalid_transition" };
+      }
+      if (refunded) {
+        // Preserve immutable debit/refund history and reject corrupted or
+        // unrelated credits; NEVER charge again on an accepted appeal.
+        const original = await tx.pointLedgerEntry.findFirst({
+          where: { userId: author.authorId, referenceId: input.id, reason: "PUBLISH", delta: { lt: 0 } },
+          select: { delta: true },
+        });
+        if (!original || refunded.userId !== author.authorId || refunded.delta !== -original.delta) {
+          return { kind: "conflict", reason: "invalid_transition" };
+        }
+      }
+      correctedRejection = true;
+    }
+  }
 
+  // Reviewing either initially or after a corrected wrongful rejection must
+  // grant the full vote duration, not reuse an already elapsed private clock.
+  const releasingReview = (row.status === "UNDER_REVIEW" && next === "ACTIVE") || correctedRejection;
+  if (releasingReview) {
+    const content = await tx.poll.findUniqueOrThrow({
+      where: { id: input.id },
+      select: { title: true, description: true, extraInfo: true, options: { select: { label: true } }, addenda: { select: { body: true } } },
+    });
+    // A human reversal may correct a mistaken risk flag, but it cannot
+    // override V1's categorical ban on collecting sensitive respondent data.
+    if (detectSensitiveSurvey({ ...content, addenda: content.addenda.map(a => a.body) })) return { kind: "conflict", reason: "invalid_transition" };
+    // A moderator may not make the poll public before every linked image has
+    // passed media moderation. Previously approved images remain governed by
+    // their independent media revoke/hide pipeline.
+    const pendingMedia = await tx.$queryRaw<{ id: string }[]>`
+      SELECT pm.media_id::text AS id FROM poll_media pm
+      JOIN media_assets ma ON ma.id = pm.media_id
+      WHERE pm.poll_id = ${input.id}::uuid AND ma.status <> 'APPROVED'
+      LIMIT 1`;
+    if (pendingMedia.length) return { kind: "conflict", reason: "invalid_transition" };
+  }
+  const durationMs = row.closes_at === null ? null : Math.max(0, row.closes_at.getTime() - row.opens_at.getTime());
   await tx.poll.update({
     where: { id: input.id },
     // REMOVED ⇔ deleted_at dolu; geri yüklemede boşalır.
-    data: { status: next, deletedAt: next === "REMOVED" ? input.now : row.status === "REMOVED" ? null : undefined },
+    data: {
+      status: next,
+      deletedAt: next === "REMOVED" ? input.now : row.status === "REMOVED" ? null : undefined,
+      ...(releasingReview ? {
+        opensAt: input.now,
+        closesAt: durationMs === null ? null : new Date(input.now.getTime() + durationMs),
+      } : {}),
+    },
   });
+  // ONLY the first human rejection of a never-published review submission
+  // triggers a credit. Public takedowns and user deletions never refund.
+  // Poll row lock + points account update + unique ledger key keep it exact-once.
+  if (row.status === "UNDER_REVIEW" && next === "REMOVED" && input.action === "REMOVE") {
+    await refundRejectedReviewPoints(tx, { pollId: input.id, authorId: owner.id, now: input.now });
+  }
   const trail = await recordTrail(tx, input, row.status, next, snap(row.status, excluded, closed), snap(next, excluded, closed));
   return { kind: "applied", outcome: outcome(next, excluded), trail };
 }

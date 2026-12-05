@@ -2,6 +2,30 @@
 
 Mehmet'in kesin ürün kararı: **Yeni anketlerde `ALWAYS` (herkese açık sonuçlar) varsayılan**; daha önce oluşturulmuş ve `AFTER_VOTE` seçilmiş anketler **otomatik değiştirilmez**. Yeni anket sahibi yine `AFTER_VOTE` seçebilir. Misafirler yalnız mevcut görünürlük projeksiyonunun izin verdiği sonuçlara erişebilir; kişiye bağlanabilir tekil oy/veri geçmişi veya gizli anketlerin yeniden görünmesi bu karara dahil değil. [Teknik, SEO, KVKK ve kabul matrisi](LEGAL_52_PUBLIC_RESULTS_DEFAULT_2026_11_08.md). #52/#53/#285/#289 ve #54 kabulü kapanmadı.
 
+## 8 Kasım 2026 — ret bildirimi kullanıcı hesabına teslimden itibaren 30 gün ürün içi itiraz
+
+**Mehmet'in kesin kararı:** Anket `UNDER_REVIEW→REMOVED` olarak reddedildikten sonra kullanıcı, **ret bildiriminin kendisine ulaştığı tarihten itibaren 30 gün içinde** itiraz edebilir. **Karar tarihi ve outbox olay zamanı teslim değildir.** API/worker ilk gerçek, alıcıya özel gelen kutusu bildirim yazımından itibaren 30 gün sayan bağımsız, değişmez kanıt kaydı ve `GET/POST /me/moderation-appeals/:rejectionActionId` taslağı hazır. 30 günlük başvuru penceresi **KVKK m.13'teki veri sorumlusunun başvuruya yanıt süresinden ayrı**, 30 günlük operasyonel DB yedeği saklama kararından da bağımsızdır. İtirazın değerlendirilmesi başvuru süresinden sonra da devam edebilir. [Teknik, bildirim, veri saklama, hukuk ve kabul notu](LEGAL_290_V1_APPEAL_30_DAY_DELIVERY_2026_11_08.md).
+
+**Uyarı:** Bugünkü teknik kanıt, bildirimin **hesaba ait özel gelen kutusuna ulaştığını** gösterir; kişinin telefonu/e-postası üzerinde gördüğünü veya hukuken tebliğ edildiğini kanıtlamaz. Bildirim kanalı ve gerçek kişiye tebliğ ispatı, UI ve hesap erişimi olmayan kullanıcılar için güvenli başvuru #290 kapsamında açık. Geçerli ret düzeltme/ücretsiz yayın için özgül dosyalama kanıtı istenir; üretim, hukuk ve staging GO henüz verilmemiştir.
+
+## 8 Kasım 2026 — hatalı ön moderasyon reddine itiraz kabulünde ücretsiz yayın
+
+**Mehmet'in kesin kararı:** Şüpheli anketin ön moderasyon başvurusunda 10 puan kesilir; ret sonrası bir kez 10 puan iade edilir. İtiraz haklı bulunup yanlış ret düzeltilirse **aynı anket ücretsiz yeniden yayımlanır**, iade edilen 10 puan kullanıcıda kalır; yeniden kesinti, otomatik iade geri alma veya yeni anket talebi yok. [Teknik, test, KVKK ve operasyona dair kabul belgesi](LEGAL_327_FREE_ACCEPTED_APPEAL_REINSTATEMENT_2026_11_08.md).
+
+Yalnız özgül, güncel `UNDER_REVIEW→REMOVED` kararının yetkili ADMIN+ tarafından gerekçeli **tekil undo** yoluyla düzeltilmesi geçerlidir; genel `RESTORE` ve toplu geri alma yok. Yeni puan defteri hareketi oluşmaz; `PUBLISH -10` ve `MODERATION_REFUND +10` kalır, anketin tam süresi onay anında başlar. **Kullanıcının itiraz gönderme ekranı ve bildirim operasyonu #290/#327 kapsamında hâlâ açık**; sentetik ve staging/CI kabulü olmadan public GO yok.
+
+## 8 Kasım 2026 — moderasyon reddinde uygulama içi yayın puanının iadesi
+
+**Mehmet kararı:** Gönderim sırasında **10 KararVer puanı** kesilir. `UNDER_REVIEW` konumundaki şüpheli anket moderatör tarafından `REMOVE` ile reddedilirse **gerçek kesilen tutar yalnız bir kez** kredi olarak geri verilir. Bunun nakit/para iadesi olmadığı; yetkisiz ret, normal public anketin kaldırılması, sıfır maliyetli gönderi veya yinelenen taleplerde ilave puan üretilemeyeceği; `PUBLISH` ile `MODERATION_REFUND` hareketlerinin append-only defterde ve aynı DB transaction'ında tutulacağı [uygulama/hukuki kararda](LEGAL_327_REJECTED_REVIEW_POINTS_REFUND_2026_11_08.md) ayrıntılı. Önceki kararlar (V1 ücretsiz/reklamsız, 18+, misafir erişimi, hassas içerik yasak, risk bazlı moderasyon) sürer.
+
+**İtiraz sonrası geri açma** henüz karara bağlanmadı; daha önce kredi edilmiş `REMOVED` anketin puan düşmeden kamuya açılması şimdilik kapalı. PR #333 taslak, #328/#326 bağımlı; staging/hukuk #53/#285/#290, yayın #54 NO-GO devam eder.
+
+## 8 Kasım 2026 — V1 hassas kişisel veri soran anketleri açmama kararı
+
+Mehmet'in **kesin ürün kararı**: KararVer V1'de siyasi görüş, din/mezhep, sağlık veya benzeri hassas kişisel bilgileri açıklamaya yönlendiren anketler **yayımlanmaz**. Kategori listesi ve güncel KVKK m.6 yorumuna ilişkin ayrım, API korumasının kapsamı ve eksikleri [V1 hassas anket karar dosyasında](LEGAL_285_V1_SENSITIVE_SURVEY_POLICY_2026_11_08.md). Genel bir konunun tartışılması ile katılımcının kendi özel nitelikli verisini istemek aynı kabul edilmez.
+
+Yeni anket ve tartışma gövdesi, değişiklik ve ek açıklama için **taslak server-side kural** hazırlandı; yalnız basit kalıpları yakalar. Eski içerik, yüklenen görsel, yorum, dolaylı sorular, bütün diller, küçük grup/tekil oy çıkarımı, şikâyet/itiraz ve saklama-imha koruması için #183/#290/#321/#53 ayrı kabul gerektirir. **Tüm hassas içeriklerin engellendiği, onaylı hukuki metin veya public GO iddia edilmez.** Ürün kararı geçmiş kullanıcı içeriğini topluca silme yetkisi değildir.
+
 # #285 — İşletmeci kararı ve veri işleme karar paketi
 
 1 Kasım 2026. Bağlantılar: #284, #285–#291, #181, #183, #51/#53/#54. Bu dosya teknik hazırlık ve açık karar kaydıdır; onaylı aydınlatma/sözleşme metni veya hukuki kabul değildir.
