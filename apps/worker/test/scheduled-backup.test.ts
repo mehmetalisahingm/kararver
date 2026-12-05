@@ -57,6 +57,31 @@ describe("yedek zarf şifrelemesi", () => {
     await assert.rejects(decryptFile(plain, `${plain}.raw.out`, privateKey), /şifreli yedek değil/);
   });
 
+  test("parola korumalı PKCS8 anahtar ve stdin CLI; yanlış/eksik parola çıktı bırakmaz", async () => {
+    const passphrase = randomBytes(24).toString("hex");
+    const pair = generateKeyPairSync("rsa", { modulusLength: 3072,
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: { type: "pkcs8", format: "pem", cipher: "aes-256-cbc", passphrase } });
+    const plain = path.join(dir, "protected-pem.dump");
+    const key = path.join(dir, "encrypted-key.pem");
+    await writeFile(plain, randomBytes(4096));
+    await writeFile(key, pair.privateKey, { mode: 0o600 });
+    await encryptFile(plain, plain + ".enc", pair.publicKey);
+    const cli = path.resolve(import.meta.dirname, "../scripts/decrypt-backup.ts");
+    const base = [cli, "--in", plain + ".enc", "--key", key, "--out", plain + ".out"];
+    for (const supplied of [undefined, "wrong", ""]) {
+      const result = spawnSync(process.execPath, supplied === undefined ? base : [...base, "--passphrase-stdin"],
+        { encoding: "utf8", input: supplied === undefined ? "" : supplied + "\n" });
+      assert.equal(result.status, 1);
+      assert.equal(existsSync(plain + ".out"), false);
+      assert.ok(!(result.stderr + result.stdout).includes(passphrase));
+    }
+    const result = spawnSync(process.execPath, [...base, "--passphrase-stdin"], { encoding: "utf8", input: passphrase + "\r\n" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(await sha256(plain + ".out"), await sha256(plain));
+    assert.ok(!(result.stderr + result.stdout).includes(passphrase));
+  });
+
   test("mevcut çıktı ve kaynak dosyalar korunur; CLI hata yolu da mevcut dosyayı silmez", async () => {
     const plain = path.join(dir, "protected.dump");
     const existing = path.join(dir, "existing.dump");
@@ -131,6 +156,32 @@ describe("zamanlanmış yedek işi", () => {
     // Log'da bağlantı adresi ya da parola yok.
     assert.ok(!logs.join("\n").includes("gizli-parola") && !logs.join("\n").includes("db.internal"));
     assert.ok(!(await readdir(tmpdir())).some((n) => n.startsWith("kv-backup-") && existsSync(path.join(tmpdir(), n, "kararver-kararver-20261016T003000Z.dump"))));
+  });
+
+  test("encryptManifest: manifest de şifreli yüklenir, düz manifest yüklenmez; çözülen manifest aynı (#311)", async () => {
+    const plain = '{"kind":"kararver-db-backup","tables":{"users":10}}';
+    const { d, uploads, records } = deps({
+      encryptManifest: true,
+      backup: async (_url, out) => {
+        const file = path.join(out, "kararver-kararver-20261016T003000Z.dump");
+        await writeFile(file, Buffer.concat([Buffer.from("PGDMP"), randomBytes(4096)]));
+        await writeFile(`${file}.manifest.json`, plain);
+        return { file, manifest: manifestFor(file, await sha256(file), 4101) };
+      },
+    });
+    const result = await runScheduledBackup(d);
+    assert.deepEqual(
+      uploads.map((u) => [u.key, u.type]),
+      [
+        ["db/test/2026/10/16/kararver-kararver-20261016T003000Z.dump.enc", "application/octet-stream"],
+        ["db/test/2026/10/16/kararver-kararver-20261016T003000Z.dump.manifest.json.enc", "application/octet-stream"],
+      ],
+    );
+    assert.equal(result.manifestKey, uploads[1]!.key);
+    assert.ok(!(await readFile(uploads[1]!.copy)).includes(Buffer.from("users")), "yüklenen manifest şifreli");
+    await decryptFile(uploads[1]!.copy, path.join(dir, "manifest.out"), privateKey);
+    assert.equal(await readFile(path.join(dir, "manifest.out"), "utf8"), plain);
+    assert.equal(records.length, 1);
   });
 
   test("yükleme başarısızsa kayıt yazılmaz ve hata yükselir", async () => {
