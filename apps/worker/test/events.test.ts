@@ -320,7 +320,7 @@ describe("olay outbox'ı dağıtıcısı (postgres)", { skip: url ? false : "TES
     await assert.rejects(db.eventDelivery.create({ data: { eventId: e.id, consumer: "t.done", status: "DONE", nextAttemptAt: T } }), /domain_event_deliveries_processed_check/);
   });
 
-  test("saklama: 30 günden eski işlenmiş olay silinir; PENDING, DEAD, ayrıştırılamamış, dağıtılmamış ve yeni olan kalır", async () => {
+  test("saklama: 30 günden eski işlenmiş olay silinir; PENDING, dağıtılmamış ve yeni olan kalır; yeni DEAD/ayrıştırılamamış kalır", async () => {
     const old = later(-(RETENTION_DAYS + 1) * DAY);
     const recent = later(-(RETENTION_DAYS - 1) * DAY);
     const consumer = `t.keep-${tag()}`;
@@ -336,8 +336,8 @@ describe("olay outbox'ı dağıtıcısı (postgres)", { skip: url ? false : "TES
     const noConsumersOld = await mk(old, []);
     const doneRecent = await mk(old, [{ status: "DONE", processedAt: old }, { status: "DONE", processedAt: recent }]);
     const pending = await mk(old, [{ status: "DONE", processedAt: old }, { status: "PENDING" }]);
-    const dead = await mk(old, [{ status: "DEAD" }]);
-    const unparseable = await mk(old, [], "TypeError: Invalid domain event payload");
+    const dead = await mk(recent, [{ status: "DEAD" }]);
+    const unparseable = await mk(recent, [], "TypeError: Invalid domain event payload");
     const undispatched = await mk(null, []);
     const noConsumersRecent = await mk(recent, []);
 
@@ -349,6 +349,105 @@ describe("olay outbox'ı dağıtıcısı (postgres)", { skip: url ? false : "TES
     assert.ok(result.deleted >= 2);
     assert.ok(result.dead >= 1 && result.stalePending >= 1 && result.staleUndispatched >= 1 && result.unparseable >= 1);
     assert.ok(logs.some((l) => l.level === "warn" && l.message === "events.cleanup bitti"));
+  });
+
+  describe("hata kaydı saklaması (#285): DEAD ve ayrıştırılamamış olay 30 günde gider", () => {
+    type D = { status: "PENDING" | "DONE" | "DEAD"; processedAt?: Date };
+    const SEC = 1000;
+    const cutoffAgo = (ms: number) => later(-RETENTION_DAYS * DAY + ms);
+    /** Tek tüketici adı ön ekiyle olay + teslimler. */
+    async function mk(o: { createdAt: Date; dispatchedAt: Date | null; deliveries?: D[]; dispatchError?: string; consumer?: string }) {
+      const e = event(o.createdAt);
+      await db.domainEvent.create({ data: { ...row(e), createdAt: o.createdAt, dispatchedAt: o.dispatchedAt, dispatchError: o.dispatchError ?? null } });
+      for (const [i, d] of (o.deliveries ?? []).entries()) {
+        await db.eventDelivery.create({
+          data: { eventId: e.id, consumer: `${o.consumer ?? "t.err"}${i}`, status: d.status, processedAt: d.processedAt ?? (d.status === "DONE" ? o.createdAt : null), attempts: 8, lastError: d.status === "DEAD" ? "consumer failed" : null, nextAttemptAt: o.createdAt },
+        });
+      }
+      return e.id;
+    }
+    const run = async (batchSize = 2) => {
+      const logs: Log[] = [];
+      const result = await cleanupEvents({ prisma: db, now: () => T, log: (level, message, fields) => void logs.push({ level, message, fields }), batchSize });
+      return { result, logs };
+    };
+    const old = later(-(RETENTION_DAYS + 5) * DAY);
+
+    test("PENDING teslimi olan ve dağıtılmamış olay 30 günü geçse de silinmez", async () => {
+      const pendingWithDead = await mk({ createdAt: old, dispatchedAt: old, deliveries: [{ status: "DEAD" }, { status: "PENDING" }] });
+      const pendingOnly = await mk({ createdAt: old, dispatchedAt: old, deliveries: [{ status: "PENDING" }] });
+      const undispatched = await mk({ createdAt: old, dispatchedAt: null });
+      await run();
+      for (const id of [pendingWithDead, pendingOnly, undispatched]) assert.ok(await eventRow(id), `kalmalı: ${id}`);
+      assert.equal(await db.eventDelivery.count({ where: { eventId: pendingWithDead } }), 2);
+    });
+
+    test("karışık olay (DONE + DEAD) DEAD kuralıyla gider; yalnız DONE olanın kuralı değişmez", async () => {
+      const recentDone = later(-(RETENTION_DAYS - 1) * DAY);
+      const mixed = await mk({ createdAt: old, dispatchedAt: old, deliveries: [{ status: "DONE", processedAt: recentDone }, { status: "DEAD" }] });
+      const doneOnlyRecent = await mk({ createdAt: old, dispatchedAt: old, deliveries: [{ status: "DONE", processedAt: recentDone }] });
+      await run();
+      assert.equal(await eventRow(mixed), null, "karışık olay olay anından 30 gün sonra gider");
+      assert.ok(await eventRow(doneOnlyRecent), "yalnız DONE: son DONE'dan 30 gün dolmadı, kalır");
+    });
+
+    test("sınır: 30 gün − 1 sn kalır, 30 gün + 1 sn gider (DEAD ve ayrıştırılamamış)", async () => {
+      const inside = cutoffAgo(SEC);
+      const outside = cutoffAgo(-SEC);
+      const deadIn = await mk({ createdAt: inside, dispatchedAt: inside, deliveries: [{ status: "DEAD" }] });
+      const deadOut = await mk({ createdAt: outside, dispatchedAt: outside, deliveries: [{ status: "DEAD" }] });
+      const errIn = await mk({ createdAt: inside, dispatchedAt: inside, dispatchError: "TypeError: x" });
+      const errOut = await mk({ createdAt: outside, dispatchedAt: outside, dispatchError: "TypeError: x" });
+      await run();
+      for (const id of [deadIn, errIn]) assert.ok(await eventRow(id), `kalmalı: ${id}`);
+      for (const id of [deadOut, errOut]) assert.equal(await eventRow(id), null, `silinmeli: ${id}`);
+    });
+
+    test("zaman tabanı dispatched_at; dispatched_at'siz olay hata kaydı olamaz, hiç silinmez", async () => {
+      const inside = cutoffAgo(SEC);
+      // created_at eski, dispatched_at yeni → dispatched_at esas: kalır.
+      const lateDispatch = await mk({ createdAt: old, dispatchedAt: inside, deliveries: [{ status: "DEAD" }] });
+      const lateDispatchErr = await mk({ createdAt: old, dispatchedAt: inside, dispatchError: "TypeError: x" });
+      // DB: dispatch_error ⇒ dispatched_at dolu. created_at'e düşen yol yalnız savunma; dağıtılmamış olay kural 2'ye girmez.
+      await assert.rejects(mk({ createdAt: old, dispatchedAt: null, dispatchError: "TypeError: legacy" }), /domain_events_dispatch_error_check/);
+      const undispatched = await mk({ createdAt: old, dispatchedAt: null });
+      await run();
+      for (const id of [lateDispatch, lateDispatchErr, undispatched]) assert.ok(await eventRow(id), `kalmalı: ${id}`);
+    });
+
+    test("silmeden önce tüketici bazında sayım loglanır; teslimler cascade ile gider, başka olayın teslimine dokunulmaz; audit_logs değişmez", async () => {
+      const c = `t.cons${tag()}`;
+      const a = await mk({ createdAt: old, dispatchedAt: old, deliveries: [{ status: "DEAD" }, { status: "DEAD" }, { status: "DONE" }], consumer: c });
+      const b = await mk({ createdAt: old, dispatchedAt: old, deliveries: [{ status: "DEAD" }], consumer: c });
+      const keep = await mk({ createdAt: cutoffAgo(DAY), dispatchedAt: cutoffAgo(DAY), deliveries: [{ status: "DEAD" }], consumer: c });
+      const err = await mk({ createdAt: old, dispatchedAt: old, dispatchError: "TypeError: y" });
+      const auditBefore = await db.auditLog.count();
+      const { result, logs } = await run();
+      assert.equal(await db.auditLog.count(), auditBefore, "audit_logs satır sayısı aynı");
+      for (const id of [a, b, err]) assert.equal(await eventRow(id), null);
+      assert.equal(await db.eventDelivery.count({ where: { eventId: { in: [a, b] } } }), 0, "teslim satırları ve last_error cascade ile gider");
+      assert.equal(await db.eventDelivery.count({ where: { eventId: keep } }), 1, "başka olayın teslimi kalır");
+      // Sayım silmeden önce: a'nın 0. ve 1. teslimi, b'nin 0. teslimi DEAD.
+      assert.equal(result.expiredDeadByConsumer[`${c}0`], 2);
+      assert.equal(result.expiredDeadByConsumer[`${c}1`], 1);
+      assert.equal(result.expiredDeadByConsumer[`${c}2`], undefined, "DONE teslim sayılmaz");
+      assert.ok(result.expiredUnparseable >= 1);
+      assert.ok(result.expiredErrors >= 3);
+      const pre = logs.findIndex((l) => l.message === "events.cleanup hata kaydı süresi doldu");
+      assert.ok(pre >= 0 && logs[pre]!.level === "warn");
+      assert.ok(pre < logs.findIndex((l) => l.message === "events.cleanup bitti"), "sayım silmeden önce loglanır");
+    });
+
+    test("silme gruplu ve idempotent: ikinci çalıştırma 0 siler", async () => {
+      for (let i = 0; i < 5; i++) await mk({ createdAt: old, dispatchedAt: old, deliveries: [{ status: "DEAD" }] });
+      const first = await run(2);
+      assert.ok(first.result.expiredErrors >= 5);
+      const second = await run(2);
+      assert.equal(second.result.deleted, 0);
+      assert.equal(second.result.expiredErrors, 0);
+      assert.deepEqual(second.result.expiredDeadByConsumer, {});
+      assert.ok(!second.logs.some((l) => l.message === "events.cleanup hata kaydı süresi doldu"));
+    });
   });
 
   test("runDispatchLoop: süre dolana kadar dağıtır ve işler; durdurma sinyaliyle hemen çıkar", async () => {
