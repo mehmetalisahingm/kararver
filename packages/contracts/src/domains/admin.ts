@@ -268,6 +268,8 @@ export const OpsHealth = z.enum(["ok", "degraded", "down", "unknown"]);
 const Millis = z.number().min(0);
 export const OpsStatus = z.strictObject({
   generatedAt: Timestamp,
+  /** Effective legacy participation gate for the responding API process; absent on older servers. */
+  legacyAdultDeclarationEnforced: z.boolean().nullable().default(null),
   release: z.strictObject({ sha: z.string().max(40).nullable(), env: z.string().max(20), startedAt: Timestamp }),
   components: z.strictObject({
     api: z.strictObject({ status: OpsHealth, uptimeSeconds: Count }),

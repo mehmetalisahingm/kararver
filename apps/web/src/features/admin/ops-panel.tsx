@@ -66,6 +66,10 @@ export function OpsPanel({ admin }: { admin: AdminClient }) {
             </table>
           </div>}
       </article>
+      <article className="kv-card"><h3>18+ beyan geçişi</h3>
+        <p>Eski hesap katılım kısıtı: {status.legacyAdultDeclarationEnforced === true ? "Etkin" : status.legacyAdultDeclarationEnforced === false ? "Etkin değil" : "Ölçüm yok"}</p>
+        <p className="kv-muted">Bu salt okunur değer yanıt veren API sürecinin etkin yapılandırmasıdır. Yeni kayıt beyan şartından ayrıdır; burada ayar değiştirilmez ve gerçek yaş doğrulanmış sayılmaz.</p>
+      </article>
       <article className="kv-card"><h3>Acil durum anahtarları</h3>
         {status.switches == null ? <p>Anahtar durumu: Ölçüm yok</p> : <>
           <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Acil durum anahtarları tablosu">

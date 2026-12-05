@@ -593,3 +593,57 @@ describe("statusFromSanctions (users.status senkronu, KV-33)", () => {
     assert.throws(() => statusFromSanctions([at("SUSPEND", "bozuk")], NOW), /Geçersiz zaman/);
   });
 });
+
+describe("#289 18+ öz beyanı (karar 54A)", () => {
+  const verified = (Object.keys(actions) as ActionId[]).filter((id) => actions[id].level === "verified");
+
+  test("beyanı açıkça olmayan hesap katılım işlemlerinde ADULT_DECLARATION_REQUIRED alır", () => {
+    const participation = verified.filter((id) => !actions[id].dataRight);
+    assert.deepEqual([...participation].sort(), ["comment.create", "media.upload", "poll.create", "vote.cast"]);
+    for (const id of participation) {
+      const d = preauthorize(actor({ adultDeclared: false }), id, NOW);
+      assert.equal(d.allowed, false, id);
+      assert.equal(!d.allowed && d.code, "ADULT_DECLARATION_REQUIRED", id);
+    }
+  });
+
+  test("veri hakları, okuma ve hesap işlemleri beyan olmadan da açık", () => {
+    for (const id of ["account.emailChange.manage", "account.read", "account.update", "account.deletion.manage", "privacy.export.download", "account.adult.declare"] as ActionId[]) {
+      assert.equal(preauthorize(actor({ adultDeclared: false }), id, NOW).allowed, true, id);
+    }
+  });
+
+  test("54A: beğeni, takip ve topluluğa katılma user düzeyinde kalır ama beyan ister; geri alma, şikâyet ve kaydetme açık", () => {
+    const gated = (Object.keys(actions) as ActionId[]).filter((id) => (actions[id] as { adultDeclaration?: true }).adultDeclaration);
+    assert.deepEqual([...gated].sort(), ["community.join", "follow.set", "reaction.set"]);
+    for (const id of gated) {
+      assert.equal(actions[id].level, "user", `${id}: e-posta doğrulaması şartı eklenmez`);
+      const d = preauthorize(actor({ adultDeclared: false }), id, NOW);
+      assert.equal(!d.allowed && d.code, "ADULT_DECLARATION_REQUIRED", id);
+      assert.equal(preauthorize(actor({ adultDeclared: false, emailVerified: false }), id, NOW).allowed, false, id);
+      assert.equal(preauthorize(actor({ adultDeclared: true, emailVerified: false }), id, NOW).allowed, true, `${id}: beyanlı, doğrulanmamış hesap`);
+      assert.equal(preauthorize(actor(), id, NOW).allowed, true, `${id}: alanı vermeyen çağıran`);
+    }
+    for (const id of ["reaction.unset", "follow.unset", "community.leave", "report.create", "bookmark.set", "account.adult.declare"] as ActionId[]) {
+      assert.equal(preauthorize(actor({ adultDeclared: false }), id, NOW).allowed, true, id);
+    }
+  });
+
+  test("54A: ekleme ve kaldırma uçları ayrı işlemlere bağlı (kaldırma beyansız açık)", () => {
+    assert.equal(endpointPermissions["reactions.poll.put"], "reaction.set");
+    assert.equal(endpointPermissions["reactions.comment.put"], "reaction.set");
+    assert.equal(endpointPermissions["follows.put"], "follow.set");
+    assert.equal(endpointPermissions["communities.join"], "community.join");
+    assert.equal(endpointPermissions["reactions.poll.delete"], "reaction.unset");
+    assert.equal(endpointPermissions["reactions.comment.delete"], "reaction.unset");
+    assert.equal(endpointPermissions["follows.delete"], "follow.unset");
+    assert.equal(endpointPermissions["communities.leave"], "community.leave");
+  });
+
+  test("e-posta kontrolü önce gelir; alanı vermeyen çağıran ve beyanlı hesap etkilenmez", () => {
+    const d = preauthorize(actor({ adultDeclared: false, emailVerified: false }), "poll.create", NOW);
+    assert.equal(!d.allowed && d.code, "EMAIL_NOT_VERIFIED");
+    assert.equal(preauthorize(actor(), "poll.create", NOW).allowed, true);
+    assert.equal(preauthorize(actor({ adultDeclared: true }), "vote.cast", NOW).allowed, true);
+  });
+});
