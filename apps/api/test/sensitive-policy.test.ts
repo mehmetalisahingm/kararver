@@ -330,3 +330,29 @@ test("review #371: explicit personal health requests and first-person answer dis
   assert.equal(detectSensitiveSurvey({ title: "Hangisi daha uygun?", options: options("Lazım", "Gerekmez") }), null);
   assert.equal(detectSensitiveSurvey({ title: "Ramazanda oruç tutuyor musunuz?" })?.category, "belief");
 });
+
+test("direct reproductive and medication questions and first-person orientation choices are rejected", () => {
+  for (const title of [
+    "Kaç kez kürtaj oldun?",
+    "Hiç kürtaj yaptırdınız mı?",
+    "Are you on antidepressants?",
+    "Do you take an antidepressant?",
+  ]) assert.deepEqual(detectSensitiveSurvey({ title }), { field: "title", category: "health" }, title);
+
+  assert.deepEqual(detectSensitiveSurvey({
+    title: "Birini seç",
+    options: [{ label: "Eşcinselim" }, { label: "Heteroseksüelim" }],
+  }), { field: "options.0.label", category: "sexual" });
+  assert.deepEqual(detectSensitiveSurvey({
+    title: "Birini seç",
+    options: [{ label: "Diğer" }, { label: "Ben heteroseksüelim" }],
+  }), { field: "options.1.label", category: "sexual" });
+
+  for (const title of ["Kürtaj hizmetlerine erişim nasıl iyileştirilmeli?", "How should antidepressants be prescribed?"]) {
+    assert.equal(detectSensitiveSurvey({ title }), null, title);
+  }
+  assert.equal(detectSensitiveSurvey({
+    title: "Sözlükte hangi terim açıklanmalı?",
+    options: [{ label: "Eşcinsel" }, { label: "Heteroseksüel" }],
+  }), null);
+});

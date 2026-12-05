@@ -70,3 +70,16 @@ test("review #371: neutral public policy topics should not be queued solely on e
     "Kanser araştırmalarına daha çok fon ayrılmalı mı?",
   ]) assert.deepEqual(screenV1Publication({ kind: "DISCUSSION", title }), { action: "PUBLISH", signals: [] }, title);
 });
+
+test("an ambiguous personal vote prompt needs review while an explicitly named contest can publish", () => {
+  for (const title of ["Oyunu kime verdin?", "Kime oyunuzu verdiniz?"]) {
+    assert.deepEqual(screenV1Publication({ kind: "DISCUSSION", title }), {
+      action: "REVIEW",
+      signals: ["POSSIBLE_SENSITIVE_CONTEXT"],
+    }, title);
+  }
+  assert.deepEqual(screenV1Publication({
+    kind: "DISCUSSION",
+    title: "Yarışmada oyunu kime verdin?",
+  }), { action: "PUBLISH", signals: [] });
+});

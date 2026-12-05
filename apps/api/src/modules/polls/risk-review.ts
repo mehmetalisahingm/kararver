@@ -51,13 +51,14 @@ const ADDITIONAL_SENSITIVE_CATEGORIES = /\b(?:christian\w*|atheist\w*|jewish|bud
 // Broaden uncertain health/religion/ethnicity context without blocking neutral policy topics.
 const EXTENDED_SENSITIVE_CONTEXT = /\b(?:ms|tansiyon\w*|hipertansiyon\w*|psikolog\w*|terapi\w*|dusuk|regl\w*|adet dongu\w*|ilac\w*|prescription\w*|medication\w*|gey|alevi\w*|sunni\w*|mezhebin\w*|kurdum|kurduz|turkum|turkuz)\b/;
 const EXTENDED_PERSONAL_QUESTION = /\b(?:yaptin mi|yaptiniz mi|duzenli mi|duzensiz mi|kullaniyor(?:sun|sunuz)|gitti(?:n|niz) mi|gidiyor mu(?:sun|sunuz)|tani(?:si|sin|siniz)? aldi(?:n|niz) mi|have you ever|are you taking|do you take)\b/;
+// Standalone questions about someone's vote can refer to elections or contests.
+const AMBIGUOUS_PERSONAL_VOTE = /^(?:oyunu(?:zu)? kime|kime oyunu(?:zu)?) verdi(?:n|niz)$/;
 // Explicit first-person identity options are uncertain even with a neutral title.
 const SELF_DISCLOSURE_CONTEXT = /^(?:(?:ben )?(?:kurdum|kurduz|turkum|turkuz|aleviyim|aleviyiz|sunniyim|sunniyiz|muslumanim|ateistim|geyim|gayim|lezbiyenim)|kendimi (?:alevi|sunni|kurt|turk|gey|gay|lezbiyen|musluman|ateist) (?:olarak (?:goruyorum|tanimliyorum)|hissediyorum))$/;
 export function isSensitiveSelfDisclosure(text: string): boolean {
   return SELF_DISCLOSURE_CONTEXT.test(normalized(text));
 }
-const PERSONALLY_SENSITIVE = (text: string) => {
-  const value = normalized(text);
+const PERSONALLY_SENSITIVE = (value: string) => {
   return (DIRECT_PERSONAL_QUESTION.test(value) || EXTENDED_PERSONAL_QUESTION.test(value)) &&
     (ADDITIONAL_SENSITIVE_CATEGORIES.test(value) || EXTENDED_SENSITIVE_CONTEXT.test(value));
 };
@@ -81,8 +82,11 @@ export function screenV1Publication(input: ReviewInput): ReviewDecision {
   // Respondent wording can be split between the title, description, choices
   // and addenda. Evaluate the complete context in addition to each field.
   if (detectSensitiveSurvey(input) !== null ||
-      parts.some(text => SENSITIVE_CONTEXT.test(normalized(text)) || PERSONALLY_SENSITIVE(text)) ||
+      parts.some(text => {
+        const value = normalized(text);
+        return SENSITIVE_CONTEXT.test(value) || AMBIGUOUS_PERSONAL_VOTE.test(value) || PERSONALLY_SENSITIVE(value);
+      }) ||
       (input.options ?? []).some(option => isSensitiveSelfDisclosure(option.label)) ||
-      PERSONALLY_SENSITIVE(parts.join(" "))) signals.push("POSSIBLE_SENSITIVE_CONTEXT");
+      PERSONALLY_SENSITIVE(normalized(parts.join(" ")))) signals.push("POSSIBLE_SENSITIVE_CONTEXT");
   return signals.length ? { action: "REVIEW", signals } : { action: "PUBLISH", signals: [] };
 }
