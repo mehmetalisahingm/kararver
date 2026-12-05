@@ -129,9 +129,13 @@ describe("anahtar ve kaynak kuralları", () => {
 
   test("limits.* (KV-19) kayıtta, Mehmet onaylı varsayılanla ve public değil", () => {
     const rate = settingKeys.filter((k) => k.startsWith("limits."));
-    assert.equal(rate.length, 18);
+    assert.equal(rate.length, 19);
+    // #373 güvenlik sınırı #21 tablosundan sonra eklendi; ayrı onayı 2 Aralık 2026 (#291). "Bekliyor" kalmamalı.
+    const later = ["limits.mfaReauthPerHour"];
     for (const k of rate) {
-      assert.match(def(k).default!.source, /Mehmet onayı, #21/, k);
+      if (later.includes(k)) assert.match(def(k).default!.source, /Mehmet onayı 2026-12-02 \(#291/, k);
+      else assert.match(def(k).default!.source, /Mehmet onayı, #21/, k);
+      assert.doesNotMatch(def(k).default!.source, /onayı bekliyor/, k);
       assert.equal(def(k).publicPath, null, `${k} public değil`);
       assert.ok(def(k).min! >= 1, `${k}: 0 limit uç noktayı tamamen kapatır; kapatma acil durum anahtarıyla yapılır`);
     }
