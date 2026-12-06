@@ -334,9 +334,15 @@ test("review #371: explicit personal health requests and first-person answer dis
 test("direct reproductive and medication questions and first-person orientation choices are rejected", () => {
   for (const title of [
     "Kaç kez kürtaj oldun?",
+    "Kürtaj oldunuz mu?",
+    "Hiç kürtaj oldun mu?",
     "Hiç kürtaj yaptırdınız mı?",
+    "Antidepresan kullanıyor musun?",
+    "Antidepresan kullanıyor musunuz?",
+    "Hiç antidepresan kullandın mı?",
     "Are you on antidepressants?",
     "Do you take an antidepressant?",
+    "Have you ever taken antidepressants?",
   ]) assert.deepEqual(detectSensitiveSurvey({ title }), { field: "title", category: "health" }, title);
 
   assert.deepEqual(detectSensitiveSurvey({
@@ -346,6 +352,10 @@ test("direct reproductive and medication questions and first-person orientation 
   assert.deepEqual(detectSensitiveSurvey({
     title: "Birini seç",
     options: [{ label: "Diğer" }, { label: "Ben heteroseksüelim" }],
+  }), { field: "options.1.label", category: "sexual" });
+  assert.deepEqual(detectSensitiveSurvey({
+    title: "Birini seç",
+    options: [{ label: "Diğer" }, { label: "Panseksüelim" }],
   }), { field: "options.1.label", category: "sexual" });
 
   for (const title of ["Kürtaj hizmetlerine erişim nasıl iyileştirilmeli?", "How should antidepressants be prescribed?"]) {

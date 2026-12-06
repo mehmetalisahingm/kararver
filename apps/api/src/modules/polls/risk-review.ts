@@ -52,7 +52,7 @@ const ADDITIONAL_SENSITIVE_CATEGORIES = /\b(?:christian\w*|atheist\w*|jewish|bud
 const EXTENDED_SENSITIVE_CONTEXT = /\b(?:ms|tansiyon\w*|hipertansiyon\w*|psikolog\w*|terapi\w*|dusuk|regl\w*|adet dongu\w*|ilac\w*|prescription\w*|medication\w*|gey|alevi\w*|sunni\w*|mezhebin\w*|kurdum|kurduz|turkum|turkuz)\b/;
 const EXTENDED_PERSONAL_QUESTION = /\b(?:yaptin mi|yaptiniz mi|duzenli mi|duzensiz mi|kullaniyor(?:sun|sunuz)|gitti(?:n|niz) mi|gidiyor mu(?:sun|sunuz)|tani(?:si|sin|siniz)? aldi(?:n|niz) mi|have you ever|are you taking|do you take)\b/;
 // Standalone questions about someone's vote can refer to elections or contests.
-const AMBIGUOUS_PERSONAL_VOTE = /^(?:oyunu(?:zu)? kime|kime oyunu(?:zu)?) verdi(?:n|niz)$/;
+const AMBIGUOUS_PERSONAL_VOTE = /^(?:(?:dun|bugun|bu sabah|gecen hafta) )?(?:oyunu(?:zu)? kime|kime oyunu(?:zu)?) verdi(?:n|niz)$/;
 // Explicit first-person identity options are uncertain even with a neutral title.
 const SELF_DISCLOSURE_CONTEXT = /^(?:(?:ben )?(?:kurdum|kurduz|turkum|turkuz|aleviyim|aleviyiz|sunniyim|sunniyiz|muslumanim|ateistim|geyim|gayim|lezbiyenim)|kendimi (?:alevi|sunni|kurt|turk|gey|gay|lezbiyen|musluman|ateist) (?:olarak (?:goruyorum|tanimliyorum)|hissediyorum))$/;
 export function isSensitiveSelfDisclosure(text: string): boolean {
