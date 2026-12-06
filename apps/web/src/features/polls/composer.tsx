@@ -84,8 +84,13 @@ export function Composer() {
       syncUser();
       setDraft(emptyDraft());
       dialog.current?.close();
-      notify(`İçeriğin yayımlandı. Bakiyenden ${publishCost} puan düşüldü.`);
-      router.push(poll.canonicalPath || `/karar/${poll.id}`);
+      if (poll.status === "UNDER_REVIEW") {
+        notify("İçeriğin moderatör incelemesine alındı; henüz herkese açık değil. Gönderim puanı bakiyenden düşürüldü.");
+        router.push("/");
+      } else {
+        notify(`İçeriğin yayımlandı. Bakiyenden ${publishCost} puan düşüldü.`);
+        router.push(poll.canonicalPath || `/karar/${poll.id}`);
+      }
     } catch (e) {
       setError((e as Error).message);
       if (e instanceof UiError) setErrors(e.fields);
@@ -103,6 +108,12 @@ export function Composer() {
         <h1>Aklında ne var?</h1>
         <p className="kv-muted">
           Bir anket aç veya seçenek eklemeden bir tartışma başlat.
+        </p>
+        <p className="kv-help" role="note">
+          KararVer V1'de kullanıcıların siyasi görüşünü, dinini, sağlık durumunu,
+          etnik kökenini veya benzer hassas kişisel bilgilerini açığa çıkaran
+          anketler ve gönderiler yayımlanamaz. Genel ürün ve hizmet
+          değerlendirmeleri yapılabilir. Lütfen kişisel hassas bilgi isteme.
         </p>
       </div>
       <nav aria-label="Oluşturma adımları">

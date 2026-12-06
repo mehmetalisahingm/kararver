@@ -10,8 +10,10 @@ import { ErrorBody, PollDetail } from "@kararver/contracts";
 import type { PrismaClient } from "@kararver/db";
 import { createPrismaPollStore } from "../src/modules/polls/prisma-store.ts";
 import { mapDbError } from "../src/modules/polls/routes.ts";
+import { detectSensitiveSurvey } from "../src/modules/polls/sensitive-policy.ts";
 import { PollReferenceError } from "../src/modules/polls/store.ts";
 import { slugify } from "../src/modules/polls/slug.ts";
+import { findExpired } from "../../worker/src/jobs/polls/expire.ts";
 import { createHarness, prismaBackend, sessionCookie, tokenFrom, WEB_ORIGIN, type Harness } from "./support/harness.ts";
 
 const HOUR = 60 * 60 * 1000;
@@ -162,6 +164,316 @@ describe("anketler (postgres)", { skip: backend ? false : "TEST_DATABASE_URL yok
     assert.doesNotMatch(JSON.stringify(detail.json()), /"total":|\\"votes\\":/);
   });
 
+  // ─── V1 hassas kişisel veri toplama yasağı (#285 / #290) ───
+
+  test("API V1 kişisel siyasi/dini/sağlık anketini puan kesmeden ve satır yazmadan reddeder", async () => {
+    const owner = await signUp();
+    const before = await db.poll.count({ where: { authorId: owner.id } });
+    const beforeCharges = await db.pointLedgerEntry.count({ where: { userId: owner.id, reason: "PUBLISH" } });
+    const cases: Record<string, unknown>[] = [
+      { title: "Hangi partiye oy verdin?" },
+      { title: "Dinin nedir, hangi dine inanıyorsun?" },
+      { title: "Sağlık durumun nasıl?" },
+      { title: "Sen hangi gruptasın?", options: [{ label: "Müslüman" }, { label: "Ateist" }] },
+      { description: "Hangi hastalığın var?" },
+      { extraInfo: "Siyasi görüşün nedir?" },
+    ];
+    for (const changed of cases) {
+      const response = await send("POST", "/polls", pollBody(changed), owner.cookie, key());
+      assertError(response, 400, "VALIDATION_ERROR");
+      assert.equal(response.json().error.details[0]?.code, "sensitive_survey_not_allowed_v1");
+      assert.equal(JSON.stringify(response.json()).includes("partiye oy verdin"), false);
+      assert.equal(await db.poll.count({ where: { authorId: owner.id } }), before,
+        "reddedilen içerik hiçbir anket veya seçeneğe dönüşmemeli");
+      assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, reason: "PUBLISH" } }), beforeCharges,
+        "yasaklanan yayın puan düşürmemeli");
+    }
+  });
+
+  test("anket güncelleme, tartışma oluşturma ve ek açıklama hassas veri toplama arka kapısı olamaz", async () => {
+    const owner = await signUp();
+    const poll = await createPoll(owner.cookie);
+    const before = await db.poll.findUniqueOrThrow({ where: { id: poll.id }, select: { description: true, title: true } });
+    const update = await send("PATCH", `/polls/${poll.id}`, { description: "Sağlık durumun nasıl?" }, owner.cookie);
+    assertError(update, 400, "VALIDATION_ERROR");
+    assert.deepEqual(await db.poll.findUniqueOrThrow({ where: { id: poll.id }, select: { description: true, title: true } }), before);
+
+    const discussion = await send("POST", "/polls", {
+      kind: "DISCUSSION", title: "Hangi dine mensupsun?", categoryId,
+    }, owner.cookie, key());
+    assertError(discussion, 400, "VALIDATION_ERROR");
+
+    const addendum = await send("POST", `/polls/${poll.id}/addenda`, { body: "Dinin nedir?" }, owner.cookie);
+    assertError(addendum, 400, "VALIDATION_ERROR");
+    assert.equal(await db.pollAddendum.count({ where: { pollId: poll.id } }), 0);
+  });
+
+  test("V1 hassas veri kuralı PATCH ile parça parça aşılamaz (seçenek sonra başlık ve tersi)", async () => {
+    const owner = await signUp();
+    const first = await createPoll(owner.cookie, {
+      title: "Hangisisin? Sana yakın olan grubu seç",
+      description: "",
+      options: [{ label: "Birinci seçenek" }, { label: "İkinci seçenek" }],
+    });
+    const existing = await db.pollOption.findMany({ where: { pollId: first.id }, orderBy: { position: "asc" }, select: { label: true } });
+    const updateOptions = await send("PATCH", `/polls/${first.id}`, {
+      options: [{ id: first.options[0]!.id, label: "Alevi" }, { id: first.options[1]!.id, label: "Sünni" }],
+    }, owner.cookie);
+    assertError(updateOptions, 400, "VALIDATION_ERROR");
+    assert.equal(updateOptions.json().error.details[0]?.code, "sensitive_survey_not_allowed_v1");
+    assert.deepEqual(await db.pollOption.findMany({ where: { pollId: first.id }, orderBy: { position: "asc" }, select: { label: true } }), existing,
+      "reddedilen PATCH seçenekleri veritabanına yazmaz");
+
+    const secondOwner = await signUp(); // Yayın cooldown testte farklı hesabı gerektirir.
+    const second = await createPoll(secondOwner.cookie, {
+      title: "Kültürel miras üzerine genel değerlendirme",
+      description: "",
+      options: [{ label: "Alevi" }, { label: "Sünni" }],
+    });
+    const updateTitle = await send("PATCH", `/polls/${second.id}`, { title: "Hangisisin? Sana yakın olan grubu seç" }, secondOwner.cookie);
+    assertError(updateTitle, 400, "VALIDATION_ERROR");
+    assert.equal(updateTitle.json().error.details[0]?.code, "sensitive_survey_not_allowed_v1");
+    assert.equal((await db.poll.findUniqueOrThrow({ where: { id: second.id }, select: { title: true } })).title,
+      "Kültürel miras üzerine genel değerlendirme", "reddedilen PATCH başlığı veritabanına yazmaz");
+  });
+
+  test("eşzamanlı başlık ve seçenek PATCH birleşimi transaction kilidinden sonra engellenir", async () => {
+    const owner = await signUp();
+    const poll = await createPoll(owner.cookie, {
+      title: "Genel tercihlerin değerlendirilmesi",
+      description: "",
+      options: [{ label: "Birinci seçenek" }, { label: "İkinci seçenek" }],
+    });
+    const [titleUpdate, optionsUpdate] = await Promise.all([
+      send("PATCH", `/polls/${poll.id}`, { title: "Hangisisin? Sana yakın olan grubu seç" }, owner.cookie),
+      send("PATCH", `/polls/${poll.id}`, {
+        options: [{ id: poll.options[0]!.id, label: "Alevi" }, { id: poll.options[1]!.id, label: "Sünni" }],
+      }, owner.cookie),
+    ]);
+    assert.deepEqual([titleUpdate.statusCode, optionsUpdate.statusCode].sort((a, b) => a - b), [200, 400],
+      "eşzamanlı masum PATCH'lerin ikisi birlikte hassas bir anket oluşturamamalı");
+    const saved = await db.poll.findUniqueOrThrow({
+      where: { id: poll.id }, select: { title: true, description: true, extraInfo: true, options: { select: { label: true } } },
+    });
+    assert.equal(detectSensitiveSurvey(saved), null, "commit sonrası hassas soru/seçenek birleşimi oluşmamalı");
+  });
+
+  test("ek açıklama ve sonraki PATCH hassas seçenek kontrolünü atlatamaz (postgres)", async () => {
+    const owner = await signUp();
+    const poll = await createPoll(owner.cookie, {
+      title: "Kültürel miras üzerine genel değerlendirme",
+      options: [{ label: "Alevi" }, { label: "Sünni" }],
+    });
+    const addendum = await send("POST", `/polls/${poll.id}/addenda`,
+      { body: "Hangisisin? Sana yakın olan grubu seç" }, owner.cookie);
+    assertError(addendum, 400, "VALIDATION_ERROR");
+    assert.equal(await db.pollAddendum.count({ where: { pollId: poll.id } }), 0);
+
+    const secondOwner = await signUp();
+    const second = await createPoll(secondOwner.cookie, {
+      title: "Kültürel miras üzerine genel değerlendirme",
+      options: [{ label: "Birinci seçenek" }, { label: "İkinci seçenek" }],
+    });
+    const innocentAddendum = await send("POST", `/polls/${second.id}/addenda`,
+      { body: "Hangisisin? Sana yakın olan grubu seç" }, secondOwner.cookie);
+    assert.equal(innocentAddendum.statusCode, 201, innocentAddendum.body);
+    const patched = await send("PATCH", `/polls/${second.id}`, {
+      options: [{ id: second.options[0]!.id, label: "Alevi" }, { id: second.options[1]!.id, label: "Sünni" }],
+    }, secondOwner.cookie);
+    assertError(patched, 400, "VALIDATION_ERROR");
+    const saved = await db.pollOption.findMany({
+      where: { pollId: second.id }, select: { label: true }, orderBy: { position: "asc" },
+    });
+    assert.deepEqual(saved.map((x) => x.label), ["Birinci seçenek", "İkinci seçenek"]);
+
+    const thirdOwner = await signUp();
+    const general = await createPoll(thirdOwner.cookie, {
+      title: "Hangi alanda araştırmaya daha fazla bütçe ayrılmalı?",
+      options: [{ label: "Kanser araştırmaları" }, { label: "Uzay araştırmaları" }],
+    });
+    assert.ok(general.id, "genel araştırma tercihleri bir sağlık durumu beyanı değildir");
+  });
+
+  test("genel sağlık hizmeti değerlendirmesi ve sıradan ürün anketleri otomatik olarak yasaklanmaz", async () => {
+    const owner = await signUp();
+    const first = await createPoll(owner.cookie, {
+      title: "Sağlık Bakanlığı randevu hizmeti nasıl iyileştirilebilir?",
+      options: [{ label: "Mobil uygulama" }, { label: "Web sitesi" }],
+    });
+    assert.ok(first.id);
+    const publicView = await get(`/polls/${first.id}`);
+    assert.equal(publicView.statusCode, 200);
+  });
+
+
+  // ─── V1 seçici yayın öncesi inceleme ────────────────────────
+
+  test("şüpheli anket 202 UNDER_REVIEW olur; misafire 404, yetkisiz onay 403; ADMIN onayıyla süre yeniden başlar", async () => {
+    const owner = await signUp();
+    const reviewer = await signUp();
+    await db.userRole.create({ data: { userId: reviewer.id, role: "ADMIN", grantedById: owner.id } });
+    const content = pollBody({
+      title: "Siyasi partilerin trafik vaatleri nasıl değerlendirilmeli?",
+      description: "Şehir trafiği ve ulaşım projeleri üzerine genel değerlendirme.",
+    });
+    const idemKey = key();
+    const first = await send("POST", "/polls", content, owner.cookie, idemKey);
+    assert.equal(first.statusCode, 202, first.body);
+    assert.deepEqual(Object.keys(first.json().data).sort(), ["id", "status"]);
+    assert.equal(first.json().data.status, "UNDER_REVIEW");
+    const pendingId: string = first.json().data.id;
+    const saved = await db.poll.findUniqueOrThrow({ where: { id: pendingId }, select: { status: true, opensAt: true, closesAt: true } });
+    assert.equal(saved.status, "UNDER_REVIEW");
+
+    assertError(await get(`/polls/${pendingId}`), 404, "NOT_FOUND");
+    assertError(await get(`/polls/${pendingId}`, owner.cookie), 404, "NOT_FOUND");
+    const repeated = await send("POST", "/polls", content, owner.cookie, idemKey);
+    assert.equal(repeated.statusCode, 202, repeated.body);
+    assert.equal(repeated.json().data.id, pendingId);
+    assert.equal(await db.poll.count({ where: { authorId: owner.id } }), 1);
+    // Core poll harness intentionally runs with publishCostPoints=0; charge
+    // accounting under real 10-point settings is independently covered by
+    // points.test.ts. An identical 202 replay must never add ledger entries.
+    assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, reason: "PUBLISH" } }), 0,
+      "inceleme makbuzunun idempotent tekrarı yeni işlem yaratmaz");
+
+    const attempts = { action: "RESTORE", reason: "Riskli olmayan genel kamu hizmeti sorusu olarak incelendi." };
+    assertError(await send("POST", `/admin/polls/${pendingId}/moderation`, attempts, owner.cookie), 403, "FORBIDDEN");
+    const queue = await get("/admin/polls?status=UNDER_REVIEW", reviewer.cookie);
+    assert.equal(queue.statusCode, 200, queue.body);
+    assert.ok(queue.json().data.some((row: { id: string }) => row.id === pendingId));
+
+    h.clock.advance(73 * HOUR);
+    // An unpublished poll must NEVER emit a poll.closed event while queued,
+    // even if its original pre-review closesAt is now in the past.
+    const expiredCandidates = await findExpired(db, new Date(h.clock.now.getTime() - 10 * 24 * HOUR), h.clock.now, 1000);
+    assert.equal(expiredCandidates.includes(pendingId), false);
+    const accepted = await send("POST", `/admin/polls/${pendingId}/moderation`, attempts, reviewer.cookie);
+    assert.equal(accepted.statusCode, 200, accepted.body);
+    assert.equal(accepted.json().data.status, "ACTIVE");
+    const published = await db.poll.findUniqueOrThrow({ where: { id: pendingId }, select: { status: true, opensAt: true, closesAt: true } });
+    assert.equal(published.status, "ACTIVE");
+    assert.equal(published.opensAt.getTime(), h.clock.now.getTime(), "oylama süresi moderatör onayında başlamalı");
+    assert.equal(published.closesAt!.getTime() - published.opensAt.getTime(), 72 * HOUR);
+    assert.equal((await get(`/polls/${pendingId}`)).statusCode, 200);
+    // Idempotency receipts expire before this 73h clock jump; the
+    // same-key replay was already proven above while the receipt was valid.
+    h.clock.advance(-73 * HOUR);
+  });
+
+  test("ACTIVE anketin PATCH ile riskli link eklemesi 400 olur ve herkese açık içerik değişmez", async () => {
+    const owner = await signUp();
+    const poll = await createPoll(owner.cookie, {
+      title: "Telefon batarya ömrünü nasıl buluyorsunuz?",
+      description: "Şarj süresi hakkında genel yorum",
+    });
+    const response = await send("PATCH", `/polls/${poll.id}`,
+      { description: "Daha fazla bilgi: https://example.com" }, owner.cookie);
+    assertError(response, 400, "VALIDATION_ERROR");
+    const stored = await db.poll.findUniqueOrThrow({
+      where: { id: poll.id }, select: { description: true, status: true },
+    });
+    assert.equal(stored.status, "ACTIVE");
+    assert.equal(stored.description, "Şarj süresi hakkında genel yorum");
+  });
+
+  test("published poll cannot bypass review through addenda or subsequent PATCH", async () => {
+    const owner = await signUp();
+    const poll = await createPoll(owner.cookie, { title: "Telefon batarya ömrü nasıl?" });
+    const blocked = await send("POST", `/polls/${poll.id}/addenda`, { body: "Bilgi: https://example.com" }, owner.cookie);
+    assertError(blocked, 400, "VALIDATION_ERROR");
+    assert.equal(await db.pollAddendum.count({ where: { pollId: poll.id } }), 0);
+    // Synthetic legacy data: PATCH must recheck existing addenda too.
+    await db.pollAddendum.create({ data: { pollId: poll.id, body: "Bilgi: https://example.com" } });
+    const edit = await send("PATCH", `/polls/${poll.id}`, { title: "Telefon şarjı yeterli mi?" }, owner.cookie);
+    assertError(edit, 400, "VALIDATION_ERROR");
+    const stored = await db.poll.findUniqueOrThrow({ where: { id: poll.id }, select: { title: true, status: true } });
+    assert.equal(stored.title, "Telefon batarya ömrü nasıl?");
+    assert.equal(stored.status, "ACTIVE");
+  });
+
+  test("concurrent safe addendum and option edits cannot combine into an exposed sensitive poll", async () => {
+    const owner = await signUp();
+    const poll = await createPoll(owner.cookie, {
+      title: "Kültürel miras üzerine genel değerlendirme",
+      options: [{ label: "Birinci seçenek" }, { label: "İkinci seçenek" }],
+    });
+
+    // Each operation is safe against the old snapshot on its own. Whichever
+    // commits second must be rejected under the poll row lock after recomputing
+    // the effective title/options/addenda projection.
+    const [addendum, edit] = await Promise.all([
+      send("POST", `/polls/${poll.id}/addenda`, { body: "Hangisisin? Sana yakın olan grubu seç" }, owner.cookie),
+      send("PATCH", `/polls/${poll.id}`, {
+        options: [
+          { id: poll.options[0]!.id, label: "Alevi" },
+          { id: poll.options[1]!.id, label: "Sünni" },
+        ],
+      }, owner.cookie),
+    ]);
+    const statuses = [addendum.statusCode, edit.statusCode];
+    assert.equal(statuses.filter(status => status === 400).length, 1,
+      `exactly one conflicting edit must be rejected: ${JSON.stringify(statuses)}`);
+    assert.equal(statuses.filter(status => status === 200 || status === 201).length, 1);
+
+    const saved = await db.poll.findUniqueOrThrow({
+      where: { id: poll.id },
+      select: {
+        title: true, description: true, extraInfo: true, status: true,
+        options: { select: { label: true }, orderBy: { position: "asc" } },
+        addenda: { select: { body: true }, orderBy: { createdAt: "asc" } },
+      },
+    });
+    assert.equal(saved.status, "ACTIVE");
+    assert.equal(detectSensitiveSurvey({
+      title: saved.title, description: saved.description, extraInfo: saved.extraInfo,
+      options: saved.options, addenda: saved.addenda.map(a => a.body),
+    }), null, "concurrent mutations must never publish a sensitive respondent poll");
+  });
+
+  test("generic RESTORE cannot publish a rejected review without audited appeal", async () => {
+    const owner = await signUp();
+    const reviewer = await signUp();
+    await db.userRole.create({ data: { userId: reviewer.id, role: "ADMIN", grantedById: owner.id } });
+    const submitted = await send("POST", "/polls", pollBody({
+      title: "Siyasi partilerin ulaşım projeleri nasıl değerlendirilmeli?",
+    }), owner.cookie, key());
+    assert.equal(submitted.statusCode, 202, submitted.body);
+    const id: string = submitted.json().data.id;
+    const denied = await send("POST", `/admin/polls/${id}/moderation`,
+      { action: "REMOVE", reason: "Ön incelemeden geçmedi." }, reviewer.cookie);
+    assert.equal(denied.statusCode, 200, denied.body);
+    const bypass = await send("POST", `/admin/polls/${id}/moderation`,
+      { action: "RESTORE", reason: "Kontrolsüz yayınlama denemesi" }, reviewer.cookie);
+    assert.equal(bypass.statusCode, 409, bypass.body);
+    const after = await db.poll.findUniqueOrThrow({ where: { id }, select: { status: true } });
+    assert.equal(after.status, "REMOVED");
+  });
+
+  test("düşük riskli sıradan anket doğrudan 201 ve ACTIVE olur", async () => {
+    const owner = await signUp();
+    const result = await send("POST", "/polls", pollBody({ title: "Telefon batarya ömrünü nasıl buluyorsunuz?" }), owner.cookie, key());
+    assert.equal(result.statusCode, 201, result.body);
+    assert.equal(PollDetail.parse(result.json().data).status, "ACTIVE");
+  });
+
+
+  test("sıfır yayın ücretiyle inceleme reddi, var olmayan kesintiyi 10 puan iade diye üretmez", async () => {
+    const owner = await signUp();
+    const reviewer = await signUp();
+    await db.userRole.create({ data: { userId: reviewer.id, role: "ADMIN", grantedById: owner.id } });
+    const created = await send("POST", "/polls",
+      pollBody({ title: "Siyasi partilerin şehir içi ulaşım projeleri tartışması" }), owner.cookie, key());
+    assert.equal(created.statusCode, 202, created.body);
+    const id = created.json().data.id as string;
+    assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, referenceId: id, reason: "PUBLISH" } }), 0);
+    const decision = await send("POST", `/admin/polls/${id}/moderation`,
+      { action: "REMOVE", reason: "İnceleme kararıyla yayımlanmadı." }, reviewer.cookie);
+    assert.equal(decision.statusCode, 200, decision.body);
+    assert.equal(await db.pointLedgerEntry.count({ where: { userId: owner.id, referenceId: id, reason: "MODERATION_REFUND" } }), 0);
+  });
+
+
   // ─── Oluşturma ──────────────────────────────────────────────
 
   test("anket oluşturma 201; sahip sonucu görür ama oy veremez", async () => {
@@ -271,7 +583,7 @@ describe("anketler (postgres)", { skip: backend ? false : "TEST_DATABASE_URL yok
     assert.equal(discussion.json().data.kind, "DISCUSSION");
   });
 
-  test("görseller: sadece kendi POLL görselin; APPROVED olan görünür, bekleyen görünmez", async () => {
+  test("görseller: yalnız sahip görsel ekler, APPROVED dahil bütün görselli anketler ön incelemeye girer", async () => {
     const owner = await signUp();
     const other = await signUp();
     const approved = await h.addMedia(owner.id, { purpose: "POLL", status: "APPROVED" });
@@ -283,9 +595,14 @@ describe("anketler (postgres)", { skip: backend ? false : "TEST_DATABASE_URL yok
     for (const mediaIds of [[rejected.id], [avatar.id], [foreign.id]]) {
       assertError(await send("POST", "/polls", pollBody({ mediaIds }), owner.cookie, key()), 409, "MEDIA_NOT_USABLE");
     }
-    const poll = await createPoll(owner.cookie, { mediaIds: [pending.id, approved.id] });
-    assert.deepEqual(poll.media.map((m) => m.id), [approved.id]);
-    assert.equal(poll.coverImage?.url, `http://cdn.test/media/${approved.publicKey}`);
+    const submitted = await send("POST", "/polls", pollBody({ mediaIds: [pending.id, approved.id] }), owner.cookie, key());
+    assert.equal(submitted.statusCode, 202, submitted.body);
+    assert.deepEqual(Object.keys(submitted.json().data).sort(), ["id", "status"], "review receipt never carries media URLs");
+    const reviewId = submitted.json().data.id as string;
+    assert.equal((await db.poll.findUniqueOrThrow({ where: { id: reviewId } })).status, "UNDER_REVIEW");
+    assertError(await get(`/polls/${reviewId}`), 404, "NOT_FOUND");
+    // Media can contain sensitive text; it is shown publicly only after a
+    // moderator approves the poll AND media approval has completed.
   });
 
   test("topluluk: üye olmayan 403, bilinmeyen topluluk 400, üye paylaşabilir", async () => {
