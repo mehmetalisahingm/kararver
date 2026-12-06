@@ -155,7 +155,7 @@ async function readJson(url) {
   return res.json();
 }
 
-if (import.meta.main) {
+async function runCli() {
   const { values } = parseArgs({
     options: { api: { type: "string" }, web: { type: "string" }, author: { type: "string" }, apply: { type: "boolean", default: false }, out: { type: "string", default: "launch-results.json" } },
   });
@@ -164,10 +164,10 @@ if (import.meta.main) {
   for (const poll of pack.polls) console.log(`${poll.id}  ${poll.categorySlug.padEnd(11)} ${String(poll.durationHours / 24).padStart(2)} gün  ${poll.options.length} seçenek  ${poll.title}${poll.categoryNote ? `  [kategori notu: ${poll.categoryNote}]` : ""}`);
   if (errors.length) {
     for (const e of errors) console.error(`FAIL ${e}`);
-    process.exit(1);
+    return 1;
   }
   console.log(`PASS paket: ${pack.polls.length}/${EXPECTED_COUNT} anket sözleşmeye ve kurallara uygun (insan moderasyonu ayrıca gerekir).`);
-  if (!values.api) process.exit(0);
+  if (!values.api) return 0;
 
   const api = checkTarget("--api", values.api, STAGING_API_ORIGINS);
   const web = checkTarget("--web", values.web ?? "", STAGING_WEB_ORIGINS);
@@ -176,7 +176,7 @@ if (import.meta.main) {
   const remote = validatePack(pack, new Map(categories.map((c) => [c.slug, c.name])));
   if (remote.length) {
     for (const e of remote) console.error(`FAIL ${e}`);
-    process.exit(1);
+    return 1;
   }
   const cookie = process.env.KV_SESSION_COOKIE;
   if (values.apply) await assertAuthor({ api, web, cookie, author: values.author });
@@ -186,11 +186,11 @@ if (import.meta.main) {
   for (const row of plan.rows) console.log(`${row.action === "create" ? "OLUŞTUR" : "ATLA   "} ${row.id}`);
   if (!values.apply) {
     console.log("Salt okuma: hiçbir şey yazılmadı. Yazmak için onaydan sonra --apply ve KV_SESSION_COOKIE gerekir.");
-    process.exit(0);
+    return 0;
   }
   if (!values.author) {
     console.error("FAIL --apply için --author gerekli (aynı başlıkların tekrar oluşturulmaması için)");
-    process.exit(1);
+    return 1;
   }
   const journal = fileURLToPath(new URL("../launch-results.json", import.meta.url));
   if (resolve(values.out) !== resolve("launch-results.json") && resolve(values.out) !== journal) throw new Error("--out sabit yayın günlüğünü değiştiremez");
@@ -199,5 +199,7 @@ if (import.meta.main) {
   record({ ...outcome, state: outcome.ok ? "COMPLETE" : "FAILED", at: new Date().toISOString() });
   for (const r of outcome.results) console.log(`${r.result.padEnd(16)} ${r.id}${r.status ? ` ${r.status}` : ""}`);
   console.log(outcome.ok ? "PASS yayın planı uygulandı; ACTIVE ve görünürlük kanıtı ayrıca alınmalı." : "FAIL ilk hatada durdu; başarılı kimlikler sonuç dosyasında.");
-  process.exitCode = outcome.ok ? 0 : 1;
+  return outcome.ok ? 0 : 1;
 }
+
+if (import.meta.main) process.exitCode = await runCli();

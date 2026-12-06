@@ -1,9 +1,14 @@
-// #378 içerik paketi: kurallar ve yayın planı ağsız sınanır (sahte fetch). Gerçek API kabulü apps/api/test/launch-content.test.ts.
+// #378 içerik paketi: kurallar ve yayın planı yalnız sentetik girdilerle sınanır. Gerçek API kabulü apps/api/test/launch-content.test.ts.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
 import test from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { applyPlan, assertAuthor, createLaunchJournal, checkTarget, EXPECTED_COUNT, loadPack, planPublish, seedCategories, validatePack } from "./launch-content.mjs";
 
 const pack = loadPack();
@@ -14,6 +19,27 @@ test("paket 15 anket, sözleşmeye ve editoryal kurallara uygun; kategoriler see
   assert.equal(pack.polls.length, EXPECTED_COUNT);
   assert.deepEqual(validatePack(pack), []);
   assert.ok(seedCategories().size >= 13, "seed kategori listesi okunabilmeli");
+});
+
+test("salt okuma CLI tüm planı yazar ve HTTP isteğinden sonra çıkış kodu 0 döner", async (t) => {
+  const categories = [...seedCategories()].map(([slug, name]) => ({ slug, name, id: categoryIdBySlug.get(slug) }));
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push([req.method, req.url]);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ data: categories }));
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const cli = fileURLToPath(new URL("./launch-content.mjs", import.meta.url));
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [cli, "--api", origin, "--web", origin], { timeout: 15000 });
+  assert.equal(stderr, "");
+  assert.equal((stdout.match(/^OLUŞTUR launch-/gm) ?? []).length, EXPECTED_COUNT);
+  assert.match(stdout, /^Salt okuma:/m);
+  assert.deepEqual(requests, [["GET", "/v1/categories"]]);
 });
 
 test("matristeki kategori seed'de yoksa gerekçesiz eşleme reddedilir", () => {
