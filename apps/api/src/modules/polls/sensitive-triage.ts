@@ -3,7 +3,7 @@
 // Bulgu = insan incelemesi adayı; otomatik karar değildir (kelime kuralı yanlış pozitif/negatif verebilir).
 import type { PrismaClient } from "@kararver/db";
 import { detectSensitiveSurvey, type SensitiveRisk } from "./sensitive-policy.ts";
-import { isSensitiveSelfDisclosure, screenV1Publication } from "./risk-review.ts";
+import { isSensitiveSelfDisclosure, screenV1Publication, type ReviewInput } from "./risk-review.ts";
 
 export type TriageKind = "poll" | "addendum" | "comment";
 export type TriageHit = { kind: TriageKind; id: string; pollId: string; status: string; category: SensitiveRisk["category"] | "review"; field: string };
@@ -45,6 +45,11 @@ function tally(summary: TriageSummary, hit: TriageHit): void {
   s.byStatus[hit.status] = (s.byStatus[hit.status] ?? 0) + 1;
 }
 
+function needsSensitiveReview(input: ReviewInput): boolean {
+  const decision = screenV1Publication(input);
+  return decision.action === "REVIEW" && decision.signals.includes("POSSIBLE_SENSITIVE_CONTEXT");
+}
+
 /** Tüm içeriği kimlik sırasıyla sayfalayarak tarar. `onHit` her bulguda çağrılır (ör. yerel dosyaya yazmak için). */
 export async function triageSensitiveContent(tx: Tx, onHit: (hit: TriageHit) => void | Promise<void> = () => {}): Promise<TriageSummary> {
   const summary = empty();
@@ -64,7 +69,7 @@ export async function triageSensitiveContent(tx: Tx, onHit: (hit: TriageHit) => 
       const input = { title: p.title, description: p.description, extraInfo: p.extraInfo, options: p.options, addenda: p.addenda.map(a => a.body) };
       const risk = detectSensitiveSurvey(input);
       if (risk) await record({ kind: "poll", id: p.id, pollId: p.id, status: p.status, category: risk.category, field: risk.field });
-      else if (screenV1Publication({ kind: "POLL", ...input }).action === "REVIEW")
+      else if (needsSensitiveReview({ kind: "POLL", ...input }))
         await record({ kind: "poll", id: p.id, pollId: p.id, status: p.status, category: "review", field: "context" });
     }
     if (polls.length < BATCH) break;
@@ -82,7 +87,7 @@ export async function triageSensitiveContent(tx: Tx, onHit: (hit: TriageHit) => 
       summary.addendum.scanned += 1;
       const risk = detectSensitiveSurvey({ body: a.body });
       if (risk) await record({ kind: "addendum", id: a.id, pollId: a.pollId, status: a.poll.status, category: risk.category, field: "body" });
-      else if (isSensitiveSelfDisclosure(a.body) || screenV1Publication({ kind: "DISCUSSION", title: a.body }).action === "REVIEW")
+      else if (isSensitiveSelfDisclosure(a.body) || needsSensitiveReview({ kind: "DISCUSSION", title: a.body }))
         await record({ kind: "addendum", id: a.id, pollId: a.pollId, status: a.poll.status, category: "review", field: "body" });
     }
     if (rows.length < BATCH) break;
@@ -100,7 +105,7 @@ export async function triageSensitiveContent(tx: Tx, onHit: (hit: TriageHit) => 
       summary.comment.scanned += 1;
       const risk = detectSensitiveSurvey({ body: c.body });
       if (risk) await record({ kind: "comment", id: c.id, pollId: c.pollId, status: c.status, category: risk.category, field: "body" });
-      else if (isSensitiveSelfDisclosure(c.body) || screenV1Publication({ kind: "DISCUSSION", title: c.body }).action === "REVIEW")
+      else if (isSensitiveSelfDisclosure(c.body) || needsSensitiveReview({ kind: "DISCUSSION", title: c.body }))
         await record({ kind: "comment", id: c.id, pollId: c.pollId, status: c.status, category: "review", field: "body" });
     }
     if (rows.length < BATCH) break;

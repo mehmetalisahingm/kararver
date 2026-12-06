@@ -29,18 +29,37 @@ test("poll inventory detects combined choices and addendum without duplicate pol
   assert.doesNotThrow(() => assertTriageConnection("postgresql://user@localhost/test", { PG_BIN: "/tools" }));
 });
 
-test("soft review candidates counted separately without duplicating hard hits or exposing text", async () => {
+test("sensitive review candidates exclude link-only content and preserve mixed signals", async () => {
   const poll = (id: string, title: string) => ({ id, status: "ACTIVE", title, description: null, extraInfo: null, options: [], addenda: [] });
   const tx = {
-    poll: { findMany: async () => [poll("soft", "Seçimde kime oy vereceksin?"), poll("hard", "Gey misin?"), poll("neutral", "Kahve mi çay mı?")] },
-    pollAddendum: { findMany: async () => [] },
-    comment: { findMany: async () => [{ id: "c1", pollId: "neutral", status: "ACTIVE", body: "Ben Kürdüm" }, { id: "c2", pollId: "neutral", status: "ACTIVE", body: "Ben kahve içerim" }] },
+    poll: { findMany: async () => [
+      poll("soft", "Seçimde kime oy vereceksin?"),
+      poll("hard", "Gey misin?"),
+      poll("neutral", "Kahve mi çay mı?"),
+      poll("link", "Tarif için https://example.com"),
+    ] },
+    pollAddendum: { findMany: async () => [
+      { id: "a1", pollId: "neutral", body: "Tarif için https://example.com", poll: { status: "ACTIVE" } },
+      { id: "a2", pollId: "neutral", body: "Oyunu kime verdin?", poll: { status: "ACTIVE" } },
+    ] },
+    comment: { findMany: async () => [
+      { id: "c1", pollId: "neutral", status: "ACTIVE", body: "Ben Kürdüm" },
+      { id: "c2", pollId: "neutral", status: "ACTIVE", body: "Ben kahve içerim" },
+      { id: "c3", pollId: "neutral", status: "ACTIVE", body: "Tarif için https://example.com" },
+      { id: "c4", pollId: "neutral", status: "ACTIVE", body: "Siyasi tartışma için https://example.com" },
+    ] },
   };
   const hits: TriageHit[] = [];
   const summary = await triageSensitiveContent(tx as never, hit => { hits.push(hit); });
-  assert.deepEqual(hits.map(h => [h.id, h.category]), [["soft", "review"], ["hard", "sexual"], ["c1", "review"]]);
+  assert.deepEqual(hits.map(h => [h.id, h.category]), [
+    ["soft", "review"], ["hard", "sexual"], ["a2", "review"], ["c1", "review"], ["c4", "review"],
+  ]);
+  assert.equal(summary.poll.scanned, 4);
   assert.equal(summary.poll.flagged, 2);
   assert.equal(summary.poll.reviewOnly, 1);
-  assert.equal(summary.comment.reviewOnly, 1);
+  assert.equal(summary.addendum.scanned, 2);
+  assert.equal(summary.addendum.reviewOnly, 1);
+  assert.equal(summary.comment.scanned, 4);
+  assert.equal(summary.comment.reviewOnly, 2);
   assert.ok(!JSON.stringify({ hits, summary }).includes("Ben Kürdüm"));
 });
