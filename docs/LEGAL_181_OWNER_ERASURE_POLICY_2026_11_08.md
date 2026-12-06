@@ -1,6 +1,6 @@
 # KararVer V1 — Hesap ve kullanıcı içeriği silme politikası
 
-**İşletmeci kararı:** Mehmet, 8 Kasım 2026. **İstenen ürün davranışı:** Kullanıcı hesabını sildiğinde **hesabı, yazdığı anketler ve yorumları silinsin**. Yalnız **gerçekten kişiye bağlanamayan toplu istatistikler** saklanabilsin. Amaç, içerik yazarını `Silinmiş hesap` diye gösterip orijinal kayıtları sonsuza kadar tutmak değildir.
+**İşletmeci kararı:** Mehmet, 8 Kasım 2026. **İstenen ürün davranışı:** Kullanıcı hesabını sildiğinde **hesabı, yazdığı anketler ve yorumları silinsin**. Yalnız **gerçekten kişiye bağlanamayan toplu istatistikler** saklanabilsin. 6 Aralık 2026 V1 kararıyla, silinen hesapların oy katkısından yalnız güvenli toplamlar saklanacak.
 
 **Durum: TEKNİK HAZIRLIK / NO-GO.** Bu belge mevcut kodun şartı karşıladığını ileri sürmez. Kişisel veri, yedek, e-posta, dosya ve sistem yetkileri üzerinde gerçek mutasyon yapılmadı. Teknik ve hukuki tamamlanma `#181 / #285 / #53 / #54` yayın kapılarına bağlıdır.
 
@@ -35,6 +35,21 @@ Bu PR'da **sadece** kullanıcıya/e-postaya doğru aşama bildirimi ve salt-okum
 - **Faruk (depo, yedek, restore):** Kaynak/işlenmiş/public medya silme retry ve alarm, yanlışlıkla tekrar yayına alma engeli. İzole restore testinde silme kayıtları yeniden uygulanmadan okuma erişimi açılmamalı; yedek süresi ve hukuken gerekli istisnalar kaydedilmeli. #311 özel yedek PR'ının kanıtı gerekir, secret veya ücretli sistem açılmaz.
 - **Mert + uygun hukuk incelemesi (mevzuat):** Kişisel veri kategorisi → hukuki şart → saklama / imha matrisi ve veri başvurusu e-postası. Hesaba erişemeyen kişiye de veri hakkı yolu. Kanunî kayıt/başvuru işlem logları için ayrı sınırlı saklama; süresiz audit/rapor korumasını otomatik hukuka uygun sayma.
 - **Mehmet (nihai işletmeci kabulü):** Hukuki kaynak/retention/gerçek iletişim ve release kararını kendi adıyla verir. `karariniverdestek@gmail.com` adresinin gerçekten açılıp çalıştığı doğrulanmadı; yasal metne otomatik yayınlanmaz.
+
+### 3.1 Silinen hesapların oy toplamları (V1, #321 ve #372)
+
+Kesin zaman damgası, seçenek geçişi, olay geçmişi, fingerprint ve kişinin oyunu temsil eden sentetik kimlik kalıcı istatistiğe taşınmaz. Silinen hesabın geçmiş günlük ve saatlik dağılımı saklanmaz. Sonuçlara eklenebilecek istatistik, bağımsız incelemede güvenli olduğu doğrulanmış bir toplamla sınırlıdır. Kanıt yoksa katkı saklanmaz ve daha büyük bir grup oluşması için silinmiş hesap başına bekleyen kayıt tutulmaz.
+
+Bir toplamı değerlendiren inceleme, küçük grup eşiğinin yanında başka çıktılarla ve önceki sürümlerle karşılaştırmayı kapsar. Örneğin tek bir seçeneği bastırıp kesin genel toplamı ve bütün diğer seçenekleri göstermek o seçeneği çıkarılabilir kılar. Bir değişiklikten önceki ve sonraki iki toplam da tekil farkı ortaya çıkarabilir. Bu durumlarda ilgili toplamlar ve gerekli bağlantılı kırılımlar birlikte bastırılır. #372'deki 5 kişi önerisi sentetik karşılaştırma başlangıcıdır. Nihai eşik ve gösterim biçimi, kayıp ölçümü ve bağımsız inceleme ile belirlenir.
+
+| Yüzey | Mevcut bağımlılık | Geçişte doğrulanacak |
+| --- | --- | --- |
+| Hesap silme, oy satırları ve sayaçlar | `account-erasure/content.ts` zaman ve geçmişi kopyalıyor. Sonuç ucu seçenek sayaçlarından toplam üretiyor. | Silme, sayaç değişikliği ve izinli toplam aynı transaction içinde tutarlı. Geçersiz oylar toplamı artırmıyor. Aynı işlem tekrarlandığında katkı ikinci kez hesaplanmıyor. |
+| Sonuçlar, keşfet ve paylaşım | Sonuç yüzeyi seçenek sayaçlarını, keşfet zaman penceresini kullanıyor. Mobil, OG ve önbellek eski değerleri taşıyabilir. | Gizli veya küçük hücreler API, web, sıralama ve paylaşım yüzeyleri birlikte okununca hesaplanamıyor. Gerekli önbellekler geçişte geçersiz kılınıyor. |
+| Trendler, günlük snapshot ve ölçüm | `statistical_votes` ve `statistical_vote_events` günlük, son 24 saat ve geçmiş sıralamalar için zamanlı satır üretiyor. | Silinen hesapların katkısı bu akışlardan çıkarılıyor. Etkilenmiş çıktılar yeniden hesaplanıyor veya gösterimden kaldırılıyor. Anket kilidi ve sonuç görünürlüğü bağımsız regresyon testleriyle doğrulanıyor. |
+| Eski kayıt, yedek ve geri yükleme | Eski gruplar ve eski yedekler hassas alanları içerebilir. | Kontrollü geçiş eski satırların tekillik ve geçmişini yeniden üretmiyor. İzole geri yüklemede silme tekrarı ve istatistik temizliği tamamlanmadan kopya servise açılamıyor. |
+
+Sentetik kabul matrisi tek oy, az sayıda oy, baskın seçenek, geçersiz oy, tekrar silme, önce/sonra farkı ve anketler arası eşleştirmeyi kapsar. Her senaryoda saklanan toplam ile kullanıcıya gösterilen projeksiyon ayrı doğrulanır. Trend, sıralama ve sonuç tutarlılığı farkları aynı veriyle ölçülür. Bu tasarım kaydı, mevcut silme testindeki açık anonimlik bulgusunu kapatmaz. Geçiş ve saklama kararı #321, bağımsız inceleme #372, release kabulü #53 üzerinden yürütülür.
 
 ## 4. Kabul matrisi — yalnız sentetik kullanıcı, izole Postgres
 
