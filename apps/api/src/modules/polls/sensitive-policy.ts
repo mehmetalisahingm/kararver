@@ -72,7 +72,8 @@ const REQUESTS: ReadonlyArray<{ category: SensitiveRisk["category"]; pattern: Re
   { category: "ethnicity", pattern: /\b(?:kurt|turk) mu(?:sun|sunuz)\b|\barap mi(?:sin|siniz)\b/ },
   { category: "justice", pattern: /\bhic tutuklandin mi\b/ },
   // Direct requests for a person's condition, medication, or reproductive history.
-  { category: "health", pattern: /\b(?:(?:kac kez|kac kere) kurtaj (?:oldun|oldunuz|yaptirdin|yaptirdiniz)|kurtaj (?:oldun|oldunuz|yaptirdin|yaptirdiniz) mi|(?:are you (?:on|taking)|do you take) (?:antidepressants|an antidepressant))\b/ },
+  { category: "health", pattern: /\b(?:kac (?:kez|kere) kurtaj (?:oldun|oldunuz|yaptirdin|yaptirdiniz)|kurtaj (?:(?:oldun|oldunuz) mu|(?:yaptirdin|yaptirdiniz) mi))\b/ },
+  { category: "health", pattern: /\bantidepresan (?:kullaniyor mu(?:sun|sunuz)|kullandi(?:n|niz) mi)\b|\b(?:are you (?:on|taking)|do you take|have you (?:ever )?taken) (?:antidepressants|an antidepressant)\b/ },
   { category: "health", pattern: /\b(?:ms|diyabet|seker|kanser|astim|epilepsi|tansiyon|bipolar) hastasi mi(?:sin|siniz)\b|\b(?:tansiyon|seker|kalp|depresyon|psikiyatri|astim) ilac(?:i|lari) (?:kullaniyor mu(?:sun|sunuz)|kullaniyor(?:sun|sunuz)|aliyor mu(?:sun|sunuz)|aldin mi|aldiniz mi)\b|\b(?:psikologa|psikiyatriste|terapiye) (?:gidiyor mu(?:sun|sunuz)|gittin mi|gittiniz mi)\b|\b(?:hic )?dusuk (?:yaptin mi|yaptiniz mi)\b|\b(?:regl|adet) (?:donemin|doneminiz|dongun|dongunuz) (?:duzenli mi|duzensiz mi)\b/ },
 ];
 
@@ -95,7 +96,7 @@ const POLITICAL_SELF_ANSWER = new RegExp("^(?:(?:ben )?" + PARTY_LABEL + " (?:li
 const SELF_DISCLOSURE_ANSWERS: ReadonlyArray<{ category: SensitiveRisk["category"]; pattern: RegExp }> = [
   { category: "belief", pattern: /^(?:(?:ben )?(?:aleviyim|sunniyim|muslumanim|ateistim|deistim|hristiyanim|yahudiyim|agnostigim)|kendimi (?:alevi|sunni|musluman|ateist|deist|hristiyan|yahudi|agnostik) hissediyorum)$/ },
   { category: "ethnicity", pattern: /^(?:(?:ben )?(?:turkum|arabim|cerkezim)|ben (?:kurdum|lazim|romanim)|kendimi (?:kurt|turk|arap|laz|cerkez|roman) hissediyorum)$/ },
-  { category: "sexual", pattern: /^(?:ben )?(?:escinselim|heteroseksuelim|biseksuelim|aseksuelim|lezbiyenim|geyim|gayim)$/ },
+  { category: "sexual", pattern: /^(?:ben )?(?:escinselim|heteroseksuelim|biseksuelim|panseksuelim|aseksuelim|lezbiyenim|geyim|gayim)$/ },
 ];
 
 const PERSONAL_CHOICE_PROMPT = /\b(?:hangisisin|hangisiniz|hangi gruptasin|hangi gruptasiniz|hangisini tercih edersin|hangisini secersin|hangisini tercih ediyorsun|hangi gruba aitsin|sana yakin olan grubu sec|kendini|kendinizi|kendine|kendinize|senin|sizin|sen hangi|siz hangi|sende|kime oy verirsin|hangi dine mensupsun)\b/;
