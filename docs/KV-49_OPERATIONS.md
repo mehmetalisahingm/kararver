@@ -154,8 +154,14 @@ Pilot (KV-45) **staging'de gerçek kullanıcılarla** yapılır; bu yüzden stag
 
 ## Production'a geçiş listesi (Mehmet'in yayın kararından önce)
 
+### Alan adı dışında bütçesi sıfır V1
+
+Kişisel ve ticari olmayan bir pilotta web için Vercel Hobby, API ve worker için tek Render Free servisi, veritabanı ve medya için Neon Free değerlendirilebilir. API ile worker boşta kalınca birlikte uyur. Ayrı staging ve pilot servisleri açılırsa Render'ın çalışma saati kotası aynı çalışma alanındaki ücretsiz servisler arasında paylaşılır. Uyku sonrası ilk yanıtı, worker gecikmesini, Neon kullanımını ve iki ortamın veri ayrımını pilot öncesi doğrulayın. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Render Free](https://render.com/docs/free) · [Neon fiyatlandırması](https://neon.com/pricing)
+
+Brevo Free, gerçek hesap e-postası için bir adaydır. Render Free kullanılırsa `smtp://` ile `smtp-relay.brevo.com:2525` üzerinden STARTTLS denenebilir. Alan adı ve gönderen doğrulandıktan sonra DNS ve bağlantı kontrolünde `--smtp-host smtp-relay.brevo.com --smtp-port 2525` kullanın. Çalışan pilot servisinden doğrulama ve parola sıfırlama e-postalarının onaylı test kutusuna teslimini ayrıca ölçün. [Brevo SMTP portları](https://help.brevo.com/hc/en-us/articles/10905415650322-Which-SMTP-port-should-I-use-Port-587-465-or-2525) · [Brevo Free limitleri](https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan)
+
 - [ ] **Hosting kararı:** Production projesi ve bölgesi. Türkiye'deki kullanıcılar için `sfo` yerine Avrupa bölgesi önerilir.
-- [ ] **API ve worker ayrı servis:** Worker imajında NudeNet için Python ortamı gerekir. Staging'deki tek servis ücretsiz plan içindir.
+- [ ] **API ve worker yerleşimi:** Ücretsiz pilotta tek servis kullanılacaksa yük altında bellek, iş gecikmesi ve yeniden başlama davranışı ölçülmeli. Worker imajında NudeNet için Python ortamı gerekir.
 - [ ] **Gerçek SMTP:** `MAIL_TRANSPORT=smtp`, `SMTP_URL` (STARTTLS/TLS), doğrulanmış alan adı ve SPF/DKIM; `MAIL_FROM` o alan adından olmalı.
 - [ ] **Alan adı, DNS, TLS ve Cloudflare:** API ve web alan adları; `WEB_URL` ve `API_URL` production değerleri; `SESSION_COOKIE_DOMAIN`.
 - [ ] **Bucket anahtarları:** Bucket başına doğru anahtar. Staging'de API anahtarı public bucket'a 403 alıyordu (KV-48 bulgusu); production'da onaylanan görselin yayına kopyalandığı doğrulanmalı.

@@ -91,3 +91,22 @@ test("SMTP: ulaşılamayan sunucu FAIL (zaman aşımı/bağlantı hatası)", asy
   const checks = await checkSmtp("127.0.0.1", 1, { timeoutMs: 2_000 });
   assert.equal(checks[0].result, "FAIL");
 });
+
+test("SMTP: STARTTLS el sıkışması durursa kontrol süresi dolup FAIL döner", async () => {
+  const server = net.createServer((socket) => {
+    socket.write("220 test.smtp ESMTP\r\n");
+    socket.on("data", (data) => {
+      const line = data.toString();
+      if (line.startsWith("EHLO")) socket.write("250-test.smtp\r\n250 STARTTLS\r\n");
+      if (line.startsWith("STARTTLS")) socket.write("220 Ready\r\n");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const checks = await checkSmtp("localhost", server.address().port, { timeoutMs: 500 });
+    assert.equal(checks[0].result, "FAIL");
+    assert.match(checks[0].detail, /STARTTLS zaman aşımı/);
+  } finally {
+    server.close();
+  }
+});

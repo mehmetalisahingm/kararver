@@ -3,7 +3,7 @@
  *   node scripts/mail-readiness.mjs --domain <alan> --dkim-selector <seçici> --from "KararVer <no-reply@alan>" \
  *     [--smtp-host smtp.saglayici.com] [--smtp-port 587] [--dns-server 1.1.1.1]
  * Denetler: SPF (tek kayıt, +all yok), DMARC (p=none uyarı), DKIM (seçicide açık anahtar), MAIL_FROM alan uyumu,
- * SMTP sunucusu: banner → EHLO → STARTTLS (587) ya da doğrudan TLS (465) → geçerli sertifika → AUTH ilanı.
+ * SMTP sunucusu: banner → EHLO → STARTTLS (587/2525) ya da doğrudan TLS (465) → geçerli sertifika → AUTH ilanı.
  * Çıkış kodu: herhangi bir FAIL varsa 1. Gerçek teslim (Gmail/Outlook gelen kutusu, spam klasörü) ayrıca elle doğrulanır.
  */
 import { Resolver } from "node:dns/promises";
@@ -120,8 +120,9 @@ export async function checkSmtp(host, port, { timeoutMs = 10_000, connect = net.
       r.detach();
       socket = await new Promise((resolve, reject) => {
         const s = tlsConnect({ socket, servername: host });
-        s.once("secureConnect", () => resolve(s));
-        s.once("error", reject);
+        const timer = setTimeout(() => (s.destroy(), reject(new Error("STARTTLS zaman aşımı"))), timeoutMs);
+        s.once("secureConnect", () => (clearTimeout(timer), resolve(s)));
+        s.once("error", (error) => (clearTimeout(timer), reject(error)));
       });
       r = reader(socket);
       socket.write("EHLO mail-readiness.kararver\r\n");
@@ -179,17 +180,24 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     },
   });
   if (!values.domain || !values["dkim-selector"] || !values.from) {
-    console.error('kullanım: --domain <alan> --dkim-selector <seçici> --from "Ad <adres>" [--smtp-host <sunucu>] [--smtp-port 587|465]');
+    console.error('kullanım: --domain <alan> --dkim-selector <seçici> --from "Ad <adres>" [--smtp-host <sunucu>] [--smtp-port 587|465|2525]');
+    process.exit(2);
+  }
+  const smtpPort = Number(values["smtp-port"]);
+  if (!/^\d+$/.test(values["smtp-port"]) || smtpPort < 1 || smtpPort > 65535) {
+    console.error("--smtp-port 1 ile 65535 arasında olmalı");
     process.exit(2);
   }
   const resolver = new Resolver();
   if (values["dns-server"]) resolver.setServers([values["dns-server"]]);
   const checks = await checkMailReadiness(
-    { domain: values.domain, selector: values["dkim-selector"], from: values.from, smtpHost: values["smtp-host"], smtpPort: Number(values["smtp-port"]) },
+    { domain: values.domain, selector: values["dkim-selector"], from: values.from, smtpHost: values["smtp-host"], smtpPort },
     resolver,
   );
   for (const c of checks) console.log(`${c.result.padEnd(4)} ${c.id.padEnd(14)} ${c.detail}`);
   const failed = checks.filter((c) => c.result === "FAIL").length;
-  console.log(failed ? `\nSONUÇ: ${failed} FAIL — gerçek SMTP hazır değil` : "\nSONUÇ: DNS ve SMTP hazır; gerçek gelen kutusu teslimini (Gmail, Outlook, spam) elle doğrula");
+  if (failed) console.log(`\nSONUÇ: ${failed} FAIL — e-posta hazırlık kontrolü başarısız`);
+  else if (values["smtp-host"]) console.log("\nSONUÇ: DNS ve SMTP ön kontrolü geçti. Gerçek gelen kutusu teslimi ayrıca doğrulanır.");
+  else console.log("\nSONUÇ: DNS ön kontrolü geçti. SMTP bağlantı kontrolü atlandı.");
   process.exitCode = failed ? 1 : 0;
 }
