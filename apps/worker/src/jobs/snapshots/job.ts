@@ -55,7 +55,9 @@ export async function snapshotDay(deps: SnapshotJobDeps, localDate: string, poll
         WHERE b.cutoff_at <= ${now}::timestamptz
           AND p.opens_at < b.cutoff_at
           AND coalesce(p.closed_at, p.closes_at) > b.day_start
+          AND NOT p.vote_statistics_suppressed
           ${only(Prisma.sql`p.id`)}
+        ORDER BY p.id FOR KEY SHARE OF p
       ),
       last_event AS (
         SELECT DISTINCT ON (e.poll_id, e.user_id) e.poll_id, e.vote_id, e.type, e.to_option_id
@@ -116,7 +118,7 @@ export const STALE_BATCH = 50;
  */
 export async function recomputeStaleSnapshots(deps: SnapshotJobDeps): Promise<{ pollId: string; days: number }[]> {
   const stale = await deps.prisma.poll.findMany({
-    where: { snapshotsStaleSince: { not: null } },
+    where: { snapshotsStaleSince: { not: null }, voteStatisticsSuppressed: false },
     select: { id: true, snapshotsStaleSince: true, closedAt: true, closesAt: true },
     orderBy: { snapshotsStaleSince: "asc" },
     take: STALE_BATCH,

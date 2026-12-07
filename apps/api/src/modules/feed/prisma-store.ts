@@ -22,7 +22,7 @@ export function createPrismaFeedStore(prisma: PrismaClient): FeedStore {
       const at = Prisma.sql`${generatedAt.toISOString()}::timestamptz`;
       const rows = await prisma.$queryRaw<Row[]>`
         WITH c AS (
-          SELECT p.id, p.author_id, p.category_id, p.opens_at, p.status
+          SELECT p.id, p.author_id, p.category_id, p.opens_at, p.status, p.vote_statistics_suppressed
           FROM polls p
           WHERE p.opens_at <= ${at}
             ${categoryId ? Prisma.sql`AND p.category_id = ${categoryId}::uuid` : Prisma.empty}
@@ -43,7 +43,7 @@ export function createPrismaFeedStore(prisma: PrismaClient): FeedStore {
         CROSS JOIN LATERAL (
           SELECT count(*) AS total, count(*) FILTER (WHERE x.created_at > ${at} - interval '24 hours') AS recent
           FROM statistical_votes x
-          WHERE x.poll_id = c.id AND x.created_at <= ${at}
+          WHERE NOT c.vote_statistics_suppressed AND x.poll_id = c.id AND x.created_at <= ${at}
             AND (x.invalidated_at IS NULL OR x.invalidated_at > ${at})
         ) v
         CROSS JOIN LATERAL (

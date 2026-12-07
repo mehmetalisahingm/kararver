@@ -3,27 +3,14 @@ import type { Prisma } from "@kararver/db";
 /** Caller has locked subject, communities and all affected polls; erasure record and tombstone exist in this transaction. */
 export async function eraseAuthoredContent(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<void> {
   await tx.$queryRaw`SELECT set_config('kararver.erasure_user', ${userId}, true)`;
-  const expected = await tx.vote.count({ where: { userId } });
-  const moved = await tx.$executeRaw`
-    WITH source AS (
-      SELECT v.poll_id, v.option_id, v.created_at, v.invalidated_at,
-        coalesce((SELECT jsonb_agg(jsonb_build_object('type',e.type,'from',e.from_option_id,'to',e.to_option_id,'at',e.occurred_at)
-          ORDER BY e.occurred_at,e.id) FROM vote_events e WHERE e.vote_id=v.id), '[]'::jsonb) AS history
-      FROM votes v WHERE v.user_id=${userId}::uuid
-    ), grouped AS (
-      SELECT poll_id,option_id,created_at,invalidated_at,history,count(*)::int AS n,
-        md5(jsonb_build_array(option_id,created_at,invalidated_at,history)::text) AS fingerprint
-      FROM source GROUP BY poll_id,option_id,created_at,invalidated_at,history
-    )
-    INSERT INTO anonymous_vote_groups(poll_id,option_id,created_at,invalidated_at,history,fingerprint,multiplicity)
-      SELECT poll_id,option_id,created_at,invalidated_at,history,fingerprint,n FROM grouped
-    ON CONFLICT(poll_id,fingerprint) DO UPDATE SET multiplicity=anonymous_vote_groups.multiplicity+EXCLUDED.multiplicity
-      WHERE anonymous_vote_groups.history=EXCLUDED.history AND anonymous_vote_groups.option_id=EXCLUDED.option_id
-        AND anonymous_vote_groups.created_at=EXCLUDED.created_at
-        AND anonymous_vote_groups.invalidated_at IS NOT DISTINCT FROM EXCLUDED.invalidated_at`;
-  if (moved !== expected) throw new Error("anonymous_aggregate_conflict");
+  const affected = await tx.vote.findMany({
+    where: { userId }, distinct: ["pollId"], select: { pollId: true },
+  });
   await tx.voteEvent.deleteMany({ where: { userId } });
   await tx.vote.deleteMany({ where: { userId } });
+  if (affected.length > 0) {
+    await tx.$executeRaw`SELECT kv_suppress_erased_vote_statistics(${affected.map(vote => vote.pollId)}::uuid[])`;
+  }
 
   // Counter deltas use only currently visible comments, matching the normal moderation path.
   await tx.$executeRaw`

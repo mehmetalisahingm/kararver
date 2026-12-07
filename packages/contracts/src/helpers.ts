@@ -32,20 +32,23 @@ export function pageResponse<T>(items: T[], nextCursor: string | null = null): P
 }
 
 export type ResultsProjection =
-  | { visible: false }
+  | { visible: false; reason?: "PRIVACY" }
   | { visible: true; total: number; options: { id: string; votes: number; percent: number }[] };
 
 // Construct the public result projection explicitly; never spread a DB object.
 export function pollResults({
   visible,
+  privacySuppressed,
   total,
   options,
 }: {
   visible: boolean;
+  privacySuppressed?: boolean;
   total?: number;
   options?: { id: string; votes: number }[];
 }): ResultsProjection {
   if (typeof visible !== "boolean") throw new TypeError("Visibility must be explicit");
+  if (privacySuppressed) return { visible: false, reason: "PRIVACY" };
   if (!visible) return { visible: false };
   if (
     !Number.isSafeInteger(total) ||

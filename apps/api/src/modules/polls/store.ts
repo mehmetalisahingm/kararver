@@ -79,6 +79,7 @@ export type ReactionSummary = { likes: number; dislikes: number; viewer: Reactio
 
 export type PollRecord = {
   viewerFollowing?: boolean;
+  voteStatisticsSuppressed?: boolean;
   id: string;
   publicId: string;
   slug: string;

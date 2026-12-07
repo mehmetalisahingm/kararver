@@ -106,6 +106,7 @@ function toRecord(poll: PollRow): PollRecord {
     priceCurrency: poll.priceCurrency,
     status: poll.status,
     resultsVisibility: poll.resultsVisibility,
+    voteStatisticsSuppressed: poll.voteStatisticsSuppressed,
     // Etkin değer: moderasyon yorumları kapattıysa (CLOSE_COMMENTS, KV-37) sahibin ayarı ne olursa olsun kapalı.
     allowComments: poll.allowComments && poll.commentsClosedAt === null,
     opensAt: poll.opensAt,
@@ -199,7 +200,9 @@ export function createPrismaPollStore(prisma: PrismaClient): PollStore {
     findIdempotentResult: (scope) => findIdempotentResult(prisma, scope),
 
     async findPoll(by, viewerId) {
-      const poll = await prisma.poll.findFirst({ where: { ...by, author: { deletedAt: null } }, include: pollInclude(viewerId) });
+      const poll = await prisma.$transaction(tx =>
+        tx.poll.findFirst({ where: { ...by, author: { deletedAt: null } }, include: pollInclude(viewerId) }),
+      { isolationLevel: "RepeatableRead" });
       if (!poll) return null;
       const follows = await followingIds([poll.id], viewerId);
       return { ...toRecord(poll as PollRow), viewerFollowing: follows.has(poll.id) };
@@ -207,10 +210,10 @@ export function createPrismaPollStore(prisma: PrismaClient): PollStore {
 
     async listByIds(ids, viewerId) {
       if (ids.length === 0) return [];
-      const rows = await prisma.poll.findMany({
+      const rows = await prisma.$transaction(tx => tx.poll.findMany({
         where: { id: { in: ids }, status: { in: ["ACTIVE", "LOCKED"] }, author: { deletedAt: null } },
         include: pollInclude(viewerId),
-      });
+      }), { isolationLevel: "RepeatableRead" });
       const follows = await followingIds(ids, viewerId);
       const byId = new Map(rows.map((row) => [row.id, { ...toRecord(row as PollRow), viewerFollowing: follows.has(row.id) }]));
       return ids.flatMap((id) => byId.get(id) ?? []);
@@ -231,11 +234,12 @@ export function createPrismaPollStore(prisma: PrismaClient): PollStore {
             }),
           }
         : {};
-      const rows = await prisma.poll.findMany({
+      const rows = await prisma.$transaction(tx => tx.poll.findMany({
         where: {
           // Gizli, incelemede ve kaldırılmış içerik feed'e girmez.
           status: { in: ["ACTIVE", "LOCKED"] },
           author: { deletedAt: null },
+          ...(tab === "top" ? { voteStatisticsSuppressed: false } : {}),
           ...(categoryId ? { categoryId } : {}),
           ...(communityId ? { communityId } : {}),
           ...keyset,
@@ -243,7 +247,7 @@ export function createPrismaPollStore(prisma: PrismaClient): PollStore {
         include: pollInclude(viewerId),
         orderBy: [...fields.map((f) => ({ [f]: "desc" as const })), { id: "desc" as const }],
         take: limit,
-      });
+      }), { isolationLevel: "RepeatableRead" });
       const follows = await followingIds(rows.map(r => r.id), viewerId);
       return rows.map((row) => ({ ...toRecord(row as PollRow), viewerFollowing: follows.has(row.id), voteCount: row.voteCount }));
     },

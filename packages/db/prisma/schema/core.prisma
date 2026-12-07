@@ -360,6 +360,7 @@ model Poll {
   // Oy geçersiz sayıldı/geri alındı (KV-43): bu andan sonraki günlük snapshot'lar yeniden üretilecek. Worker
   // (trends.refresh, snapshots.daily) yeniden üretip temizler. NULL: snapshot'lar güncel.
   snapshotsStaleSince DateTime?          @map("snapshots_stale_since") @db.Timestamptz(3)
+  voteStatisticsSuppressed Boolean       @default(false) @map("vote_statistics_suppressed")
   voteCount           Int                @default(0) @map("vote_count")
   commentCount        Int                @default(0) @map("comment_count")
   saveCount           Int                @default(0) @map("save_count")

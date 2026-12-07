@@ -40,7 +40,10 @@ export function toPollDetail(poll: PollRecord, viewer: SessionUser | null, now: 
   // Toplam seçenek sayaçlarının toplamıdır; ikisi aynı transaction'da güncellenir (DATA_MODEL §5.3).
   const total = poll.options.reduce((sum, o) => sum + o.voteCount, 0);
   // Tartışmada sonuç yoktur (sözleşme: DISCUSSION için null).
-  const results = isPoll ? pollResults({ visible, total, options: poll.options.map((o) => ({ id: o.id, votes: o.voteCount })) }) : null;
+  const results = isPoll ? pollResults({
+    visible, privacySuppressed: poll.voteStatisticsSuppressed, total,
+    options: poll.options.map((o) => ({ id: o.id, votes: o.voteCount })),
+  }) : null;
 
   const media = poll.media.map((m) => ({ id: m.id, url: `${mediaBase}/${m.publicKey}`, width: m.width, height: m.height }));
 

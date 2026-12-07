@@ -373,16 +373,18 @@ Sonuç projeksiyonu `Results` iki biçimden biridir:
 
 ```json
 { "visible": false }
+{ "visible": false, "reason": "PRIVACY" }
 { "visible": true, "total": 10, "options": [{ "id": "…", "votes": 6, "percent": 60 }] }
 ```
 
 - **Görünürlük kuralı** (`resultsVisibleTo`): `ALWAYS`, **veya** anketin etkin kapanış zamanı geçmiş, **veya** izleyici anketin **sahibi**, **veya** izleyicinin *geçerli* bir oyu var. Oyu geçersiz sayılmış kullanıcı (`viewer.voteInvalidated`) oy vermemiş kabul edilir.
-- **Anket sahibi sonuçları her zaman görür.** Sahip kendi anketine oy veremediği için (`SELF_VOTE_FORBIDDEN`), AFTER_VOTE kuralı ona da uygulansaydı sonucu kapanışa kadar hiç göremezdi. "Sahip" sunucuda oturum kullanıcısı ile DB'deki `author_id` karşılaştırılarak belirlenir; istemcinin gönderdiği bir değere güvenilmez. Sahibe giden cevap zaten `private, no-store`'dur.
+- **Hesap silme gizliliği önceliklidir.** Etkilenen anketin sonucu her izleyici için `{ "visible": false, "reason": "PRIVACY" }` olur. Moderasyon içerik listesinde bu anketin `voteCount` alanı `null` döner.
+- **Anket sahibi normal görünürlük kuralıyla sonucu görür.** Sunucu oturum kullanıcısını DB'deki `author_id` ile karşılaştırır. Sahibe giden cevap `private, no-store` taşır.
 - **Oy butonu durumu:** Oturumlu izleyicide `viewer.canVote` ve `viewer.voteBlockedReason` döner. Sebepler öncelik sırasıyla: `NOT_A_POLL`, `OWN_POLL`, `POLL_CLOSED`, `CONTENT_LOCKED`, `ACCOUNT_RESTRICTED`, `EMAIL_NOT_VERIFIED`, `VOTE_INVALIDATED`, `VOTE_CHANGE_DISABLED` (`voteAvailability`). `canVote: true` ancak sebep `null` iken olabilir; sahip için `canVote` hiçbir zaman `true` olamaz (şema reddeder). `PUT /vote` aynı sırayla aynı hataları döner (`OWN_POLL` → 403 `SELF_VOTE_FORBIDDEN`). Misafirde `viewer: null`; UI oy için giriş ister.
 - **Gizliyken hiçbir yerde sayı yok:** Feed kartı, detay, arama, profil listeleri, trend listeleri, `polls.history` grafiği ve paylaşım kartı toplam oy dahil hiçbir sayı içermez. Kartta ayrıca bir `voteCount` alanı yoktur; şema bunu reddeder.
 - **`WEEKLY_MOVERS`** yüzde değişimi gösterdiği için sadece sonucu herkese açık anketleri (ALWAYS veya kapanmış) içerir.
 - **Cache:** `cache: viewer` endpointlerinde misafire giden cevap izleyiciden bağımsız bir projeksiyondur ve paylaşılan cache'e konabilir. Oturumlu kullanıcıya giden cevap `Cache-Control: private, no-store` taşır. Gizli sonuçlu içeriğin SSR HTML'i de aynı kurala uyar (KV-11 kabul koşulu).
-- Admin ve moderatör sonucu public endpointlerden değil, admin endpointlerinden görür.
+- Admin ve moderatör, gizlilik nedeniyle saklanmayan sonuçları admin endpointlerinde görür.
 - Tartışma gönderisinde (`kind: DISCUSSION`) `results: null` ve `options: []` döner.
 
 ### 4.5 Idempotency

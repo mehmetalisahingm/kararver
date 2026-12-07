@@ -9,6 +9,11 @@
 Kurallar: [`docs/API_CONTRACTS.md` §5](../../docs/API_CONTRACTS.md#5-versiyonlama-ve-deprecation).
 Kırıcı değişiklikler `contract-breaking` etiketiyle, bütün tüketici sahipleri reviewer olarak eklenerek yapılır.
 
+## 1.46.0 — V1 oy gizliliği (#321, #372)
+
+- Anket sonuçları ve oy yanıtları, hesap silme sonrasında `{ visible: false, reason: "PRIVACY" }` döndürebilir.
+- Moderasyon içerik listesinde gizlilik nedeniyle saklanan `voteCount` değeri `null` olur.
+
 ## 1.45.0 — 2026-11-21 (Ümit, #365 / #381: aşamalı yaş beyanı UI sözleşmesi)
 
 - `Me.adultDeclarationEnforced?: boolean`: yalnız kendi hesap/login/profil yanıtında, sunucunun mevcut session yayın anahtarından türetilen etkin katılım kısıtı. `adultDeclarationRequired` eksik beyanı bildirmeye devam eder; açık `false` değerinde web engellemeden hatırlatma sunar.

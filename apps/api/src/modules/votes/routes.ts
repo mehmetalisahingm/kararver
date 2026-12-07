@@ -46,7 +46,10 @@ export function registerVoteRoutes(route: Route, deps: VoteDeps): void {
       body: {
         data: {
           vote: { optionId: vote.optionId, changeCount: vote.changeCount, updatedAt: vote.updatedAt.toISOString() },
-          results: pollResults({ visible, total, options: tally.options.map((o) => ({ id: o.id, votes: o.voteCount })) }),
+          results: pollResults({
+            visible, privacySuppressed: tally.voteStatisticsSuppressed, total,
+            options: tally.options.map((o) => ({ id: o.id, votes: o.voteCount })),
+          }),
         },
       },
     };

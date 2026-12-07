@@ -258,6 +258,7 @@ describe("silme ile olay worker'ı: yarış ve yeniden deneme (postgres)", { ski
     assert.equal(await db.accountErasure.count({ where: { userId: subject } }), 0, "yarım silme kaydı yok");
     assert.equal(await db.auditLog.count({ where: { targetId: subject } }), 0, "yarım silmenin audit'i yok");
     assert.equal(await db.anonymousVoteGroup.count({ where: { pollId: p.id } }), 0);
+    assert.equal(await total(), before, "oy sayacı geri alındı");
 
     // Yeniden deneme: tam silme, sonra idempotent.
     assert.equal((await erase(db, subject)).kind, "anonymized");
@@ -268,8 +269,8 @@ describe("silme ile olay worker'ı: yarış ve yeniden deneme (postgres)", { ski
     assert.equal(await db.session.count({ where: { userId: subject } }), 0);
     assert.equal(await db.accountErasure.count({ where: { userId: subject } }), 1, "tek silme kaydı");
     assert.equal(await db.auditLog.count({ where: { targetId: subject } }), 1, "tek audit");
-    assert.equal(await total(), before, "oy toplamı değişmez");
-    assert.equal(await db.anonymousVoteGroup.count({ where: { pollId: p.id } }), 1, "oy anonim gruba bir kez taşındı");
+    assert.equal(await total(), before - 1, "silinen geçerli oy sayaçtan bir kez düşer");
+    assert.equal(await db.anonymousVoteGroup.count({ where: { pollId: p.id } }), 0, "tekil oy başka tabloda tutulmaz");
   });
 });
 
@@ -283,7 +284,7 @@ describe("restore + silme tekrarı: oylar, olaylar ve teslimler (postgres)", { s
   });
   after(async () => { await dbs.close(); });
 
-  test("yedekten dönen kopyada silinmiş kişinin oyları ve olayları kapıda görünür; tekrar uygulama hepsini siler, toplamlar ve başkaları değişmez", async () => {
+  test("restore sonrası silme tekrarı kişiye bağlı veriyi kaldırır ve yaşanan ortamla tutarlı kalır", async () => {
     const { db: src } = await dbs.migrated("src");
     let subject: string, control: string, pollId: string, eventIds: string[], controlEvent: string;
     const totalsOf = async (db: PrismaClient) => db.pollOption.findMany({ where: { pollId }, orderBy: { position: "asc" }, select: { voteCount: true } });
@@ -339,12 +340,11 @@ describe("restore + silme tekrarı: oylar, olaylar ve teslimler (postgres)", { s
       assert.equal(await restored.eventDelivery.count({ where: { eventId: eventIds[0]! } }), 0, "teslim satırı da gider");
       assert.equal(await linkedEvents(restored, subject), 0);
 
-      // ── Oy toplamları canlıdakiyle aynı; kişinin oyu anonim gruba bir kez taşındı.
+      // ── Kopyada da yalnız kalan geçerli oylar dahili sayaçlara girer.
       assert.deepEqual(await totalsOf(restored), liveTotals);
-      assert.equal(
-        (await restored.anonymousVoteGroup.aggregate({ where: { pollId }, _sum: { multiplicity: true } }))._sum.multiplicity,
-        (await live.anonymousVoteGroup.aggregate({ where: { pollId }, _sum: { multiplicity: true } }))._sum.multiplicity,
-      );
+      assert.deepEqual(liveTotals, [{ voteCount: 0 }, { voteCount: 1 }]);
+      assert.equal(await restored.anonymousVoteGroup.count({ where: { pollId } }), 0);
+      assert.equal((await restored.poll.findUniqueOrThrow({ where: { id: pollId } })).voteStatisticsSuppressed, true);
 
       // ── Silinmeyen kişi etkilenmez.
       assert.equal(await restored.vote.count({ where: { userId: control } }), 1);

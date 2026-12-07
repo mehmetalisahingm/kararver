@@ -62,7 +62,11 @@ export function PollCard({ poll }: { poll: Poll }) {
           </li>;
         })}
       </ul>}
-      {poll.kind==="poll" && !results.visible && <p className="kv-help">Sonuçlar oy verdikten sonra görünür.</p>}
+      {poll.kind==="poll" && !results.visible && (
+        <p className="kv-help">{results.reason === "PRIVACY"
+          ? "Oy sonuçları gizlilik nedeniyle gösterilmiyor."
+          : "Sonuçlar oy verdikten sonra görünür."}</p>
+      )}
       <div className={styles.footer}>
         <div className={styles.stats}>
           {date && <time dateTime={poll.createdAt}>{date}</time>}
