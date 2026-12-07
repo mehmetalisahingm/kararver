@@ -209,6 +209,7 @@ describe("migration", () => {
         "polls_erased_content_guard",
         "polls_guard_locked",
         "polls_kind_immutable",
+        "polls_vote_statistics_stay_suppressed",
         "sanctions_guard",
         "vote_events_append_only",
         "votes_check_kind",
