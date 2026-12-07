@@ -56,14 +56,24 @@ function OriginalHero() {
   const { paused, reduced, toggle } = useSceneMotion();
   return <section ref={ref} className="gravity-hero" data-still={still} aria-labelledby="space-hero-title">
     <div className="gravity-viewport">
-      <img className="gravity-earth" src="/art/space/orbital-earth-v2.webp" alt="" width="2160" height="1215" fetchPriority="high" />
+      <picture>
+        <source media="(max-width: 650px)" srcSet="/art/space/orbital-earth-v2-1280.webp" />
+        <img className="gravity-earth" src="/art/space/orbital-earth-v2.webp" alt="" width="1672" height="941" />
+      </picture>
       <div className="gravity-shade" aria-hidden="true" />
       <div className="gravity-coordinates" aria-hidden="true"><span>FARKLI FİKİRLERİN ÇEKİM ALANI</span><span>01 / YÖRÜNGEYE GİRİŞ</span></div>
       <h1 id="space-hero-title" className="gravity-title" aria-label="Bir fikre kapıl.">
         <GravityWord>Bir fikre</GravityWord><GravityWord offset={3}>kapıl.</GravityWord>
       </h1>
       <div className="gravity-astronaut" aria-hidden="true">
-        <div className="gravity-astronaut-float"><img src="/art/space/floating-astronaut-v2.webp" alt="" width="960" height="1280" fetchPriority="high" /></div>
+        <div className="gravity-astronaut-float">
+          <img
+            src="/art/space/floating-astronaut-v2.webp" alt=""
+            srcSet="/art/space/floating-astronaut-v2-480.webp 480w, /art/space/floating-astronaut-v2-648.webp 648w, /art/space/floating-astronaut-v2.webp 960w"
+            sizes="(max-width: 650px) min(65vw, 370px), (max-width: 1000px) 42vw, min(31vw, 450px)"
+            width="960" height="1280" fetchPriority="high"
+          />
+        </div>
       </div>
       <svg className="gravity-orbit" viewBox="0 0 1000 650" fill="none" aria-hidden="true"><ellipse cx="500" cy="325" rx="460" ry="160" transform="rotate(-24 500 325)" /><circle cx="103" cy="493" r="5" /></svg>
       <button className="gravity-motion" onClick={toggle} disabled={reduced} aria-pressed={paused} aria-label={reduced ? "Azaltılmış hareket etkin" : paused ? "Hareketi başlat" : "Hareketi durdur"}>
