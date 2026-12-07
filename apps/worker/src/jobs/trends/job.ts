@@ -62,14 +62,21 @@ export async function refreshFormat(deps: TrendJobDeps, format: ComputedFormat, 
     const count = await deps.prisma.$transaction(
       async (tx) => {
         const rows = await tx.$queryRaw<ScoreRow[]>(scoreQuery(format, windowEnd, movers, config));
+        // Erasure locks the same polls in the same order. If it won, discard
+        // scores computed before suppression. Otherwise it clears these scores.
+        const eligible = rows.length === 0 ? [] : await tx.$queryRaw<{ id: string }[]>`
+          SELECT id::text FROM polls WHERE id=ANY(${rows.map(row => row.poll_id)}::uuid[])
+            AND NOT vote_statistics_suppressed ORDER BY id FOR KEY SHARE`;
+        const ids = new Set(eligible.map(poll => poll.id));
+        const scores = rows.filter(row => ids.has(row.poll_id));
         await tx.trendScore.createMany({
-          data: rows.map((r) => ({ runId, pollId: r.poll_id, rank: r.rank, score: r.score, components: r.components })),
+          data: scores.map((r) => ({ runId, pollId: r.poll_id, rank: r.rank, score: r.score, components: r.components })),
         });
         // Puanlar ve SUCCEEDED aynı transaction'da: okuyucu yarım sıralama görmez.
         await tx.trendRun.update({ where: { id: runId }, data: { status: "SUCCEEDED", finishedAt: deps.now() } });
         // KV-21 (#23): ilk 10'a giren anketler için poll.trending, aynı transaction'da (entries.ts).
         await emitTrendEntries(tx, { format, runId, now: deps.now() });
-        return rows.length;
+        return scores.length;
       },
       { timeout: 60_000 },
     );

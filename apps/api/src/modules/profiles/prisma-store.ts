@@ -32,10 +32,11 @@ export function createPrismaProfileStore(prisma: PrismaClient): ProfileStore {
       });
       if (!user || user.deletedAt || !["ACTIVE", "RESTRICTED"].includes(user.status)) return null;
 
-      const [polls, comments] = await Promise.all([
+      const publicPolls = { authorId: user.id, status: { in: [...VISIBLE] }, author: { deletedAt: null } };
+      const [pollCount, pollsWithResults, comments] = await Promise.all([
+        prisma.poll.count({ where: publicPolls }),
         prisma.poll.aggregate({
-          where: { authorId: user.id, status: { in: [...VISIBLE] }, author: { deletedAt: null } },
-          _count: { _all: true },
+          where: { ...publicPolls, voteStatisticsSuppressed: false },
           _sum: { voteCount: true },
         }),
         prisma.comment.count({
@@ -56,8 +57,8 @@ export function createPrismaProfileStore(prisma: PrismaClient): ProfileStore {
         bio: user.bio,
         joinedAt: user.createdAt,
         avatarPublicKey: avatar?.status === "APPROVED" ? avatar.publicObjectKey : null,
-        pollCount: polls._count._all,
-        votesReceived: polls._sum.voteCount ?? 0,
+        pollCount,
+        votesReceived: pollsWithResults._sum.voteCount ?? 0,
         commentCount: comments,
       };
     },

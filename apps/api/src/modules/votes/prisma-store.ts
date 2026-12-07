@@ -14,6 +14,7 @@ type LockedPoll = {
   status: string;
   /** Sadece POLL'da dolu; tartışma castVote'ta NOT_A_POLL ile erken reddedilir. */
   results_visibility: "ALWAYS" | "AFTER_VOTE";
+  vote_statistics_suppressed: boolean;
   closes_at: Date | null;
   closed_at: Date | null;
 };
@@ -24,6 +25,7 @@ async function tally(tx: Tx, pollId: string, poll: LockedPoll, now: Date): Promi
   const options = await tx.pollOption.findMany({ where: { pollId }, select: { id: true, voteCount: true }, orderBy: { position: "asc" } });
   return {
     resultsVisibility: poll.results_visibility,
+    voteStatisticsSuppressed: poll.vote_statistics_suppressed,
     closed: poll.closed_at !== null || poll.closes_at! <= now,
     options,
   };
@@ -40,7 +42,8 @@ export function createPrismaVoteStore(prisma: PrismaClient): VoteStore {
         // (1) aynı hesaptan eşzamanlı istekler tek oy üretir, (2) kapanıştan sonra commit edilen oy
         // olmaz, (3) sayaç güncellemeleri kilit yükseltmesiyle deadlock'a girmez.
         const [poll] = await tx.$queryRaw<LockedPoll[]>`
-          SELECT kind::text AS kind, author_id::text, status::text, results_visibility::text AS results_visibility, closes_at, closed_at
+          SELECT kind::text AS kind, author_id::text, status::text, results_visibility::text AS results_visibility,
+                 vote_statistics_suppressed, closes_at, closed_at
           FROM polls WHERE id = ${pollId}::uuid FOR UPDATE`;
         const reject = (reason: Extract<CastVoteResult, { kind: "rejected" }>["reason"]): CastVoteResult => ({ kind: "rejected", reason });
 
@@ -66,7 +69,7 @@ export function createPrismaVoteStore(prisma: PrismaClient): VoteStore {
           const { voteCount } = await tx.poll.update({ where: { id: pollId }, data: { voteCount: { increment: 1 } }, select: { voteCount: true } });
           // KV-21 (#23): geçerli oy sayısı bir eşiğe tam bu oyla ulaştıysa kilometre taşı. Anket satırı kilitli olduğu için
           // eşzamanlı oylarda eşiği tek oy geçer; düşüp yeniden geçişte natural key (anket + eşik) ikinci olayı yazmaz.
-          if (POLL_MILESTONES.includes(voteCount)) {
+          if (!poll.vote_statistics_suppressed && POLL_MILESTONES.includes(voteCount)) {
             await writeEvent(tx, createEvent({ id: newEventId(now), type: "poll.milestone", occurredAt: now.toISOString(), actorId: null, subject: { type: "POLL", id: pollId }, payload: { metric: "VOTES", milestone: voteCount } }));
           }
           return { kind: "cast", vote, tally: await tally(tx, pollId, poll, now) };
@@ -130,7 +133,8 @@ export function createPrismaVoteStore(prisma: PrismaClient): VoteStore {
         const polls = [...new Set(changed.map((c) => c.poll_id))];
         if (polls.length > 0) {
           await tx.$executeRaw`
-            UPDATE polls SET first_valid_vote_at = ${now.toISOString()}::timestamptz
+            UPDATE polls SET first_valid_vote_at =
+              CASE WHEN vote_statistics_suppressed THEN opens_at ELSE ${now.toISOString()}::timestamptz END
             WHERE id = ANY(${polls}::uuid[]) AND first_valid_vote_at IS NULL`;
         }
         return summary(changed, candidates.length, notFound);
@@ -193,17 +197,21 @@ async function applyCorrection(
   for (const [id, { n, since }] of byPoll) {
     await tx.$executeRaw`
       UPDATE polls SET vote_count = vote_count + ${delta * n},
-        snapshots_stale_since = LEAST(coalesce(snapshots_stale_since, ${since.toISOString()}::timestamptz), ${since.toISOString()}::timestamptz)
+        snapshots_stale_since = CASE WHEN vote_statistics_suppressed THEN NULL
+          ELSE LEAST(coalesce(snapshots_stale_since, ${since.toISOString()}::timestamptz), ${since.toISOString()}::timestamptz) END
       WHERE id = ${id}::uuid`;
   }
   // Audit (KV-39): etkilenen anket başına bir kayıt, aynı transaction'da (audit yazılamazsa düzeltme de geri alınır).
   // Oy ve seçenek kimlikleri özete yazılmaz (oy seçimi hassas, KV-04); oy başına iz vote_events'tedir.
-  const valid = await tx.poll.findMany({ where: { id: { in: [...byPoll.keys()] } }, select: { id: true, voteCount: true } });
-  const validById = new Map(valid.map((p) => [p.id, p.voteCount]));
+  const publicTotals = await tx.poll.findMany({
+    where: { id: { in: [...byPoll.keys()] }, voteStatisticsSuppressed: false },
+    select: { id: true, voteCount: true },
+  });
+  const totalsById = new Map(publicTotals.map((p) => [p.id, p.voteCount]));
   const accounts = new Map<string, Set<string>>();
   for (const c of changed) accounts.set(c.poll_id, (accounts.get(c.poll_id) ?? new Set()).add(c.user_id));
   for (const [pollId, { n }] of [...byPoll].sort(([a], [b]) => a.localeCompare(b))) {
-    const after = validById.get(pollId)!;
+    const total = totalsById.get(pollId);
     await writeAudit(tx, {
       source: "API",
       actorId: event.actorId,
@@ -211,8 +219,8 @@ async function applyCorrection(
       operation: event.type === "INVALIDATE" ? "invalidate" : "restore",
       target: { type: "POLL", id: pollId },
       reason: event.reason,
-      before: { validVotes: after - delta * n },
-      after: { validVotes: after, changedVotes: n, accounts: accounts.get(pollId)!.size, by: event.by },
+      before: { validVotes: total === undefined ? null : total - delta * n },
+      after: { validVotes: total ?? null, changedVotes: n, accounts: accounts.get(pollId)!.size, by: event.by },
       requestId: event.requestId,
       at: event.now,
     });

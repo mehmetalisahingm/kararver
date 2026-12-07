@@ -23,11 +23,11 @@ export const PollKind = z.enum(["POLL", "DISCUSSION"]);
 export const ResultsVisibility = z.enum(["ALWAYS", "AFTER_VOTE"]);
 
 /**
- * Sonuç projeksiyonu. Gizliyken SADECE `{visible:false}`; toplam oy dahil hiçbir sayı yoktur.
+ * Sonuç projeksiyonu. Gizliyken toplam oy dahil hiçbir sayı yoktur.
  * strictObject: fazladan alan (ör. voterIds, total) şema ihlalidir.
  */
 export const Results = z.discriminatedUnion("visible", [
-  z.strictObject({ visible: z.literal(false) }),
+  z.strictObject({ visible: z.literal(false), reason: z.literal("PRIVACY").optional() }),
   z.strictObject({
     visible: z.literal(true),
     total: Count,

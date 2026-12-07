@@ -211,7 +211,7 @@ function PollRow({ item, onOpen, isAdmin, selected, onToggle }: { item: AdminPol
         {item.commentsClosed ? <><br /><small className="kv-muted">Yorumlar kapalı</small></> : null}
         {item.contentLocked ? <><br /><small className="kv-muted">İlk oy geldi: soru kilitli</small></> : null}
       </td>
-      <td>{item.voteCount} / {item.commentCount}</td>
+      <td>{item.voteCount ?? "Gizli"} / {item.commentCount}</td>
       <td>{item.openReportCount}</td>
       <td>{formatDate(item.createdAt)}</td>
       <td><RowActions canAct={availableActions("polls", item, isAdmin).length > 0} canMove={item.status !== "REMOVED"} onOpen={onOpen} /></td>

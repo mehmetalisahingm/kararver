@@ -67,7 +67,7 @@ export type AdminPollRow = {
   author: PublicUserRef;
   category: { id: string; slug: string; name: string };
   community: { id: string; slug: string; name: string } | null;
-  voteCount: number;
+  voteCount: number | null;
   commentCount: number;
   openReportCount: number;
   createdAt: Date;

@@ -98,7 +98,7 @@ export const AdminPollItem = z.strictObject({
   author: PublicUser,
   category: CategoryRef,
   community: CommunityRef.nullable(),
-  voteCount: Count,
+  voteCount: Count.nullable(),
   commentCount: Count,
   openReportCount: Count,
   createdAt: Timestamp,

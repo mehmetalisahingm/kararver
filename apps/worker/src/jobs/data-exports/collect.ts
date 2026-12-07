@@ -45,7 +45,7 @@ export async function collectPackage(prisma: PrismaClient, userId: string, now: 
   const { role, pointAccount, ...account } = user;
 
   const collections: Record<string, Record<string, unknown>[]> = {
-    polls: await prisma.poll.findMany({
+    polls: (await prisma.$transaction(tx => tx.poll.findMany({
       where: { authorId: userId },
       orderBy: asc,
       take,
@@ -67,13 +67,16 @@ export async function collectPackage(prisma: PrismaClient, userId: string, now: 
         closesAt: true,
         closedAt: true,
         voteCount: true,
+        voteStatisticsSuppressed: true,
         commentCount: true,
         createdAt: true,
         deletedAt: true,
         options: { orderBy: { position: "asc" }, select: { position: true, label: true, voteCount: true } },
         addenda: { orderBy: asc, select: { id: true, body: true, createdAt: true } },
       },
-    }),
+    }), { isolationLevel: "RepeatableRead" })).map(({ voteStatisticsSuppressed, ...poll }) => voteStatisticsSuppressed
+      ? { ...poll, voteCount: null, options: poll.options.map(option => ({ ...option, voteCount: null })) }
+      : poll),
     comments: await prisma.comment.findMany({
       where: { authorId: userId },
       orderBy: asc,

@@ -80,11 +80,8 @@ async function removalCounts(db: Db, userId: string): Promise<RemovalCounts> {
 }
 
 async function retainedCounts(db: Db, userId: string): Promise<RetainedCounts> {
-  const [votes, reportsFiled] = await Promise.all([
-    db.vote.count({ where: { userId } }),
-    db.report.count({ where: { reporterId: userId } }),
-  ]);
-  return { polls: 0, comments: 0, votes, reportsFiled };
+  const reportsFiled = await db.report.count({ where: { reporterId: userId } });
+  return { polls: 0, comments: 0, votes: 0, reportsFiled };
 }
 
 const ZERO_REMOVAL: RemovalCounts = { polls: 0, comments: 0, media: 0, sessions: 0, dataExports: 0, avatar: 0, communityMemberships: 0, ownedCommunities: 0, pendingCommunityRequests: 0, preferences: 0 };

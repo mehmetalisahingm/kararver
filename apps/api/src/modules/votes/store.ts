@@ -15,6 +15,7 @@ export type VoteState = { optionId: string; changeCount: number; updatedAt: Date
 /** Oydan sonraki anket durumu; cevaptaki sonuç projeksiyonu bundan kurulur. */
 export type PollTally = {
   resultsVisibility: "ALWAYS" | "AFTER_VOTE";
+  voteStatisticsSuppressed?: boolean;
   closed: boolean;
   options: { id: string; voteCount: number }[];
 };
