@@ -15,7 +15,7 @@ export function createPrismaTrendStore(prisma: PrismaClient): TrendStore {
 
     async entries(runId, categoryId) {
       const rows = await prisma.trendScore.findMany({
-        where: { runId, ...(categoryId ? { poll: { categoryId } } : {}) },
+        where: { runId, poll: { voteStatisticsSuppressed: false, ...(categoryId ? { categoryId } : {}) } },
         orderBy: { rank: "asc" },
         select: { pollId: true, components: true, poll: { select: { status: true, trendExcludedAt: true } } },
       });

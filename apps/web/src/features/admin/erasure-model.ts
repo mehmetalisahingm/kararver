@@ -28,7 +28,10 @@ export function removalLines(will: ErasurePreviewView["willRemove"]): string[] {
 
 /** Korunan içerik özeti: yazar adı anonim görünür. */
 export function retainedLine(keep: ErasurePreviewView["willRetain"]): string {
-  return `${keep.votes} oyun hesapla bağı kaldırılarak sonuç istatistiği korunur. ${keep.reportsFiled} rapor denetim kapsamında saklanır. Paylaşım ve yorum metinleri kaldırılır.`;
+  const votes = keep.votes > 0
+    ? `${keep.votes} oyun hesapla bağı kaldırılarak sonuç istatistiği korunur.`
+    : "Hesaba ait oylar saklanmaz.";
+  return `${votes} ${keep.reportsFiled} rapor denetim kapsamında saklanır. Paylaşım ve yorum metinleri kaldırılır.`;
 }
 
 /** Yazılı teyit: sunucudaki kuralla aynı (büyük/küçük harf ve baştaki @ önemsiz). Boş teyit asla geçmez. */

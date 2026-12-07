@@ -195,7 +195,7 @@ KVKK silme/unutulma talebinin **yönetici başlatmalı** karşılığıdır (#18
 | Hazır KVKK veri paketi | **EXPIRED**; anahtar ve bağlantı token'ı hemen silinir, şifreli nesneyi worker siler | Kişisel veri kopyası |
 | Tüm yüklenen görseller | **REJECTED**, public anahtar boş; avatar ve içerik görsellerinin public + özel kopyalarını worker siler | Depo temizliği başarılı olmadan `storage_cleaned_at` yazılmaz |
 | Paylaşımlar, yorumlar ve sürümleri | **Kaldırılır**; metinler sabit silinmiş içerik değerine döner, revizyon/ek açıklama/karar notu ve galeri ilişkileri silinir. Kendi tepkileri sayaçlarla kaldırılır | Mehmet'in bu oturumdaki açık kararı; yönetici veya toplu iş geri yükleyemez |
-| Oylar ve `vote_events` | Hesaba bağlı satırlar **silinir**; `anonymous_vote_groups` yalnız anket/seçenek, zaman, kimliksiz olay dizisi ve adet taşır. Kullanıcı, eski oy/olay ID'si, aktör veya gerekçe taşımaz | `statistical_votes` / `statistical_vote_events` salt okuma kaynakları sonuç, trend ve snapshot formüllerini korur; sentetik numaralar anketler arasında ortak hesap kimliği değildir |
+| Oylar ve `vote_events` | Hesaba bağlı satırlar ve eski `anonymous_vote_groups` kayıtları silinir | Etkilenen anketlerde sonuç görünürlüğü kapatılır ve geçmiş sonuç kayıtları silinir |
 | Raporlar, moderasyon işlemleri, yaptırım geçmişi, puan defteri, `content_jobs` | **Korunur** | Güvenlik ve denetim (meşru menfaat); kullanıcı alanı içermez |
 | `audit_logs`, `domain_events` | **Korunur** (append-only) | Denetlenebilirlik; yalnız kimlik ve sayı taşır (ad/e-posta yazılmaz, testli). Aktör adı gösterilirken tombstone adı görünür |
 | Veritabanı yedekleri | Yedek saklama süresince kalır | Operasyon politikası; geri yüklemede anonimleştirme yeniden uygulanmalı |
@@ -214,7 +214,7 @@ KVKK silme/unutulma talebinin **yönetici başlatmalı** karşılığıdır (#18
 
 ### 10.4 İçerikteki kişisel veri
 
-Hesap silme paylaşım ve yorum metinlerini de kaldırır. `willRemove` paylaşım, yorum ve tüm görselleri sayar; `willRetain.votes` hesapla bağı kaldırılacak oyların istatistik adedidir. Rapor, yaptırım, audit ve yedeklerin saklama kapsamı farklıdır; bunların tümünün anonim olduğu veya hukuki uygunluk kabulünün tamamlandığı söylenmez. Başkasının yorumları ve oyları silinmez. Referans bütünlüğü için kaldırılan içerikte ID ve sabit tombstone metni kalır.
+Hesap silme paylaşım ve yorum metinlerini de kaldırır. `willRemove` paylaşım, yorum ve görselleri sayar. Silinen hesabın oyları ve oy geçmişi kaldırılır. V1'de güvenli olduğu doğrulanmış toplam bulunmadığı için `willRetain.votes` sıfırdır. Etkilenen anketin sonuçları gizlenir, mevcut sonuç anlık görüntüleri silinir ve anket oy istatistiklerine dayanan popüler sıralama ile trend hesaplarından çıkarılır. Başkalarının yorumları ve oyları korunur. Referans bütünlüğü için kaldırılan içerikte ID ve sabit tombstone metni kalır. Rapor, yaptırım, audit ve yedeklerin saklama kapsamı ayrıca değerlendirilir.
 
 ### 10.5 Eşzamanlılık, idempotency ve bütünlük
 
@@ -230,7 +230,7 @@ Hesap silme paylaşım ve yorum metinlerini de kaldırır. `willRemove` paylaş�
 
 ### 10.7 Bilinen sınırlar ve açık kararlar (Mehmet / Faruk / Utku / hukuk)
 
-1. **Ürün kapsamı kararı alındı:** paylaşım/yorum metinleri, sürümleri ve içerik görselleri kaldırılır; oyların hesapla bağı kaldırılarak sonuç istatistiği korunur. Yedek ve güvenlik kayıtlarının saklama/yeniden silme kabulü ayrıca izlenir.
+1. V1 yalnız güvenli olduğu doğrulanmış oy toplamlarını koruyabilir. Yedek ve güvenlik kayıtlarının saklama ve yeniden silme kabulü ayrıca izlenir.
 2. **Kullanıcı adı ve e-posta serbest kalır** (yeni kayıt alabilir). Marka/taklit riski için ayrılmış ad listesi gerekirse ayrı iş.
 
 Yedeklerin açık saklama süresi ve geri yüklemede silme kararlarını yeniden uygulama mekanizması yayın kabulünde ayrıca kanıtlanmalıdır.

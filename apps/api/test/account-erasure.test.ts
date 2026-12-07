@@ -291,7 +291,7 @@ describe("hesap anonimleştirme (postgres)", { skip: backend ? false : "TEST_DAT
     assert.deepEqual(pv.blockers, []);
     assert.equal(pv.anonymized, false);
     assert.deepEqual(pv.willRemove, { polls: 1, comments: 1, media: 1, sessions: 1, dataExports: 1, avatar: 1, communityMemberships: 2, ownedCommunities: 1, pendingCommunityRequests: 1, preferences: 6 });
-    assert.deepEqual(pv.willRetain, { polls: 0, comments: 0, votes: 1, reportsFiled: 1 });
+    assert.deepEqual(pv.willRetain, { polls: 0, comments: 0, votes: 0, reportsFiled: 1 });
     assert.equal(await db.auditLog.count(), auditCount, "önizleme audit yazmaz");
     assert.equal((await userRow(user.id)).deletedAt, null);
 
@@ -355,13 +355,12 @@ describe("hesap anonimleştirme (postgres)", { skip: backend ? false : "TEST_DAT
     assertError(await send("POST", `/admin/users/${user.id}/data-exports`, { reason: REASON }, boss.cookie), 409, "CONFLICT", "user_deleted");
   });
 
-  test("authored content is scrubbed and cannot be restored; anonymous voting totals and snapshots stay equal", async () => {
+  test("authored content is scrubbed; erased votes and affected history do not persist", async () => {
     const { user, other, own, othersPoll, comment } = await rich();
     const othersVote=await db.vote.create({data:{pollId:own.id,optionId:own.options[0]!.id,userId:other.id}});
     await db.voteEvent.create({data:{voteId:othersVote.id,pollId:own.id,userId:other.id,type:"CAST",toOptionId:othersVote.optionId,occurredAt:othersVote.createdAt}});
     await db.poll.update({where:{id:own.id},data:{voteCount:1}});
     await db.pollOption.update({where:{id:othersVote.optionId},data:{voteCount:1}});
-    const votes = await db.vote.count({ where: { userId: user.id } });
     const originalVote=await db.vote.findFirstOrThrow({where:{userId:user.id}});
     await db.pollRevision.create({data:{id:randomUUID(),pollId:own.id,version:1,editorId:user.id,editedAt:new Date(),snapshot:{title:"PERSONAL-TEXT"}}});
     await db.commentRevision.create({data:{id:randomUUID(),commentId:comment.id,version:1,editorId:user.id,editedAt:new Date(),snapshot:{body:"PERSONAL-TEXT"}}});
@@ -369,7 +368,7 @@ describe("hesap anonimleştirme (postgres)", { skip: backend ? false : "TEST_DAT
     const snapshotDeps={prisma:db,now:()=>new Date(originalVote.createdAt.getTime()+48*3600000),log:()=>{}};
     await snapshotDay(snapshotDeps,localDate,[othersPoll.id]);
     const beforeSnapshot=await db.pollDailySnapshot.findUniqueOrThrow({where:{pollId_localDate:{pollId:othersPoll.id,localDate:new Date(localDate)}}});
-    const beforeOptions=await db.pollOptionDailySnapshot.findMany({where:{pollId:othersPoll.id,localDate:new Date(localDate)},orderBy:{optionId:"asc"}});
+    assert.equal(beforeSnapshot.totalValidVotes, 1);
     const gone=await erase(user); assert.equal(gone.statusCode,200,gone.body);
     assert.equal(await db.poll.count({ where: { id: own.id, authorId: user.id, status: "REMOVED" } }), 1);
     assert.equal((await db.poll.findUniqueOrThrow({where:{id:own.id}})).title,"Silinmiş içerik");
@@ -380,15 +379,13 @@ describe("hesap anonimleştirme (postgres)", { skip: backend ? false : "TEST_DAT
     assert.equal(await db.vote.count({ where: { userId: user.id } }), 0);
     assert.equal(await db.voteEvent.count({where:{userId:user.id}}),0);
     assert.equal(await db.vote.count({where:{id:othersVote.id,userId:other.id}}),1);
-    const aggregate=await db.anonymousVoteGroup.findMany({where:{pollId:othersPoll.id}});
-    assert.equal(aggregate.reduce((n,g)=>n+g.multiplicity,0),votes);
-    assert.equal(JSON.stringify(aggregate).includes(user.id),false);
-    assert.equal(JSON.stringify(aggregate).includes(originalVote.id),false);
-    await snapshotDay(snapshotDeps,localDate,[othersPoll.id]);
-    const afterSnapshot=await db.pollDailySnapshot.findUniqueOrThrow({where:{pollId_localDate:{pollId:othersPoll.id,localDate:new Date(localDate)}}});
-    assert.equal(afterSnapshot.totalValidVotes,beforeSnapshot.totalValidVotes);
-    assert.deepEqual(await db.pollOptionDailySnapshot.findMany({where:{pollId:othersPoll.id,localDate:new Date(localDate)},orderBy:{optionId:"asc"}}),beforeOptions);
-    assert.equal((await db.poll.findUniqueOrThrow({where:{id:othersPoll.id}})).voteCount,1);
+    assert.equal(await db.anonymousVoteGroup.count({where:{pollId:othersPoll.id}}),0);
+    assert.equal(await snapshotDay(snapshotDeps,localDate,[othersPoll.id]),0);
+    assert.equal(await db.pollDailySnapshot.count({where:{pollId:othersPoll.id}}),0);
+    assert.equal(await db.pollOptionDailySnapshot.count({where:{pollId:othersPoll.id}}),0);
+    const affected = await db.poll.findUniqueOrThrow({ where: { id: othersPoll.id },
+      select: { voteCount: true, voteStatisticsSuppressed: true } });
+    assert.deepEqual(affected, { voteCount: 0, voteStatisticsSuppressed: true });
     await assert.rejects(db.poll.update({where:{id:own.id},data:{status:"ACTIVE",deletedAt:null}}),/KV_ERASED_CONTENT/);
     assert.equal(await db.report.count({ where: { reporterId: user.id } }), 1);
     assert.equal(await db.comment.count({ where: { pollId: own.id, body: "BASKASININ-YORUMU" } }), 1);

@@ -38,7 +38,7 @@ export type PageResult<T> = {
   page: { nextCursor: string | null; hasMore: boolean };
 };
 export type Results =
-  | { visible: false }
+  | { visible: false; reason?: "PRIVACY" }
   | {
       visible: true;
       total: number;

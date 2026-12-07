@@ -1,8 +1,7 @@
 /**
  * #372 bağımsız denetim — hesap anonimleştirmesinden sonra kalan izler (#181/#321).
- * Değişmez kural: silinen hesabın kimliği olay kuyruğunda (domain_events) kalmaz ve kalan "anonim" oy kaydı
- * zaman damgasıyla kişiye geri bağlanamaz. Not: main'de oy ucu henüz vote.* olayı yazmıyor (votes/routes.ts:
- * "outbox ile gelir"); o geldiğinde aynı kural oy seçimini (optionId) de kapsamalı. #372 §3 event kalıntısı testleri artık zorunlu; yalnız #372 §2 k-anonimlik bilinen açık TODO.
+ * Silinen hesabın oy veya olay geçmişi kalıcı istatistiğe aktarılmaz.
+ * Etkilenen anketin sonuç projeksiyonu, silme öncesi toplamla karşılaştırılacak yeni sayı vermez.
  * Gerçek PostgreSQL gerektirir (TEST_DATABASE_URL veya .env). Veriler sentetiktir.
  */
 import assert from "node:assert/strict";
@@ -63,7 +62,7 @@ describe("hesap anonimleştirmesinden sonra kalan izler (postgres)", { skip: bac
     return db.poll.create({
       data: {
         authorId, categoryId, publicId: randomUUID().replaceAll("-", "").slice(0, 12), slug: "kalan-iz",
-        title: "Kalan iz testi", closesAt: new Date("2031-01-01T00:00:00Z"),
+        title: "Kalan iz testi", closesAt: new Date("2031-01-01T00:00:00Z"), resultsVisibility: "ALWAYS",
         options: { create: [{ position: 0, label: "Evet" }, { position: 1, label: "Hayır" }] },
       },
       select: { id: true, options: { orderBy: { position: "asc" }, select: { id: true } } },
@@ -74,6 +73,7 @@ describe("hesap anonimleştirmesinden sonra kalan izler (postgres)", { skip: bac
   async function vote(voter: User, pollId: string, optionId: string) {
     const res = await send("PUT", `/polls/${pollId}/vote`, { optionId }, voter.cookie);
     assert.ok([200, 201].includes(res.statusCode), res.body);
+    return res;
   }
 
   before(async () => {
@@ -129,18 +129,34 @@ describe("hesap anonimleştirmesinden sonra kalan izler (postgres)", { skip: bac
     assert.ok(left === null || left.actorId === null, "teslim edilemeyen olay silinen hesabın kimliğini taşıyor");
   });
 
-  test("tek oy veren kişi: kalan anonim kayıt oy zamanıyla kişiye geri bağlanamaz (k-anonimlik)", { todo: "AÇIK (#372 §2): ms created_at + tam history her oyu tekil kayıt yapıyor" }, async () => {
+  test("silinen hesabın tek oyu kalmaz, sonuç ve oy cevabı karşılaştırılabilir sayaç vermez", async () => {
     const author = await signUp();
     const voter = await signUp();
+    const otherVoter = await signUp();
     const p = await poll(author.id);
     await vote(voter, p.id, p.options[0]!.id);
-    // Saldırgan bilgisi: anket sahibi, kişinin oy verdiği anı biliyor.
-    const known = (await db.vote.findFirstOrThrow({ where: { userId: voter.id, pollId: p.id } })).createdAt;
+    const before = await send("GET", `/polls/${p.id}`);
+    assert.equal(before.statusCode, 200, before.body);
+    assert.equal(before.json().data.results.total, 1);
+    const lockedPoll = await db.poll.findUniqueOrThrow({ where: { id: p.id } });
+    assert.ok(lockedPoll.firstValidVoteAt);
+    assert.notDeepEqual(lockedPoll.firstValidVoteAt, lockedPoll.opensAt);
     assert.equal((await erase(voter)).statusCode, 200);
-    const groups = await db.anonymousVoteGroup.findMany({ where: { pollId: p.id } });
-    const linkable = groups.filter((g) => g.createdAt.getTime() === known.getTime() && g.multiplicity < 5);
-    assert.equal(linkable.length, 0, "oy anı tam olarak saklanıyor ve grup 5'ten küçük: seçim kişiye bağlanabilir");
-    assert.equal(JSON.stringify(groups.map((g) => g.history)).includes(known.toISOString()), false, "history oy anını taşıyor");
+    assert.equal(await db.anonymousVoteGroup.count({ where: { pollId: p.id } }), 0);
+    assert.equal(await db.vote.count({ where: { pollId: p.id } }), 0);
+    assert.equal(await db.voteEvent.count({ where: { pollId: p.id } }), 0);
+    const after = await send("GET", `/polls/${p.id}`);
+    assert.equal(after.statusCode, 200, after.body);
+    assert.deepEqual(after.json().data.results, { visible: false, reason: "PRIVACY" });
+    assert.equal(after.json().data.contentLocked, true);
+    const suppressedPoll = await db.poll.findUniqueOrThrow({ where: { id: p.id } });
+    assert.deepEqual(suppressedPoll.firstValidVoteAt, lockedPoll.opensAt);
+    const newVote = await vote(otherVoter, p.id, p.options[1]!.id);
+    assert.deepEqual(newVote.json().data.results, { visible: false, reason: "PRIVACY" });
+    assert.deepEqual((await send("GET", `/polls/${p.id}`, undefined, otherVoter.cookie)).json().data.results, { visible: false, reason: "PRIVACY" });
+    assert.equal((await db.poll.findUniqueOrThrow({ where: { id: p.id } })).voteCount, 1);
+    const unrelated = await poll(author.id);
+    assert.equal((await vote(otherVoter, unrelated.id, unrelated.options[0]!.id)).json().data.results.total, 1);
   });
 
   test("yarış: yasal saklama ile silme aynı anda — ya saklama silmeyi engeller ya silinmiş hesaba saklama reddedilir", async () => {

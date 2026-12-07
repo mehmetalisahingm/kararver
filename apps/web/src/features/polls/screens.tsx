@@ -267,13 +267,14 @@ export function PollDetail({ id, initialPoll }: { id: string; initialPoll?: Poll
               </section>
             ) : (
               <p className="private-results">
-                Sonuçlar oy verdikten sonra görünür.
+                {poll.results.reason === "PRIVACY"
+                  ? "Oy sonuçları gizlilik nedeniyle gösterilmiyor."
+                  : "Sonuçlar oy verdikten sonra görünür."}
               </p>
             )}
             <section className="comparison-desk" aria-labelledby="comparison-title">
               <div><span className="comparison-desk__eyebrow">KARŞILAŞTIRMA MASASI</span><h2 id="comparison-title">Seçeneklere yakından bak.</h2><p>Kararını verirken seçenekleri yan yana gör.</p></div>
               <div className="comparison-desk__scroll" role="region" aria-label="Seçenek karşılaştırma tablosu" tabIndex={0}><table><caption className="sr-only">Seçeneklerin karşılaştırması</caption><thead><tr><th scope="col">Seçenek</th>{poll.options.map(option => <th scope="col" key={option.id}>{option.label}</th>)}</tr></thead><tbody><tr><th scope="row">Oy oranı</th>{poll.options.map(option => <td key={option.id}>{poll.results.visible ? `%${poll.results.options.find(result => result.id === option.id)?.percent ?? 0}` : "Gizli"}</td>)}</tr><tr><th scope="row">Oy sayısı</th>{poll.options.map(option => <td key={option.id}>{poll.results.visible ? poll.results.options.find(result => result.id === option.id)?.votes ?? 0 : "Gizli"}</td>)}</tr></tbody></table></div>
-              {!poll.results.visible && <p className="comparison-desk__note">Bu anketin sonuçları henüz sana açık değil.</p>}
               <a className="comparison-desk__link" href="#comments-title">Yorumları ve alternatif önerileri incele →</a>
             </section>
           </>

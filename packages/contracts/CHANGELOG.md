@@ -9,6 +9,11 @@
 Kurallar: [`docs/API_CONTRACTS.md` §5](../../docs/API_CONTRACTS.md#5-versiyonlama-ve-deprecation).
 Kırıcı değişiklikler `contract-breaking` etiketiyle, bütün tüketici sahipleri reviewer olarak eklenerek yapılır.
 
+## 1.46.0 — V1 oy gizliliği (#321, #372)
+
+- Anket sonuçları ve oy yanıtları, hesap silme sonrasında `{ visible: false, reason: "PRIVACY" }` döndürebilir.
+- Moderasyon içerik listesinde gizlilik nedeniyle saklanan `voteCount` değeri `null` olur.
+
 ## 1.41.0 — 2026-10-24 (Utku, #185 audit sonuç süzgeci, dilim 3)
 
 Kırıcı değişiklik yok: yeni isteğe bağlı süzgeç ve yanıtta yeni alan.

@@ -36,7 +36,8 @@ export function scoreQuery(format: ComputedFormat, windowEnd: Date, movers: Move
     eligible AS (
       SELECT p.id, p.opens_at, p.author_id
       FROM polls p
-      WHERE p.status IN ('ACTIVE', 'LOCKED') AND p.trend_excluded_at IS NULL AND p.opens_at <= ${end}
+      WHERE p.status IN ('ACTIVE', 'LOCKED') AND p.trend_excluded_at IS NULL
+        AND NOT p.vote_statistics_suppressed AND p.opens_at <= ${end}
     ),
     v AS (
       SELECT x.poll_id, count(*)::int AS voters
@@ -135,7 +136,7 @@ function moversQuery(windowEnd: Date, m: MoversThresholds): Prisma.Sql {
     WITH eligible AS (
       SELECT p.id, p.opens_at
       FROM polls p
-      WHERE p.status IN ('ACTIVE', 'LOCKED') AND p.trend_excluded_at IS NULL
+      WHERE p.status IN ('ACTIVE', 'LOCKED') AND p.trend_excluded_at IS NULL AND NOT p.vote_statistics_suppressed
         AND (p.results_visibility = 'ALWAYS' OR p.closed_at IS NOT NULL OR p.closes_at <= ${end})
     ),
     pairs AS (

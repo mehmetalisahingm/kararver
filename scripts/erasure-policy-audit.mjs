@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 export const ERASURE_GATES = Object.freeze([
   { id: "content-polls", owner: "Mert + Faruk", detail: "Authored polls are still soft-deleted, not physically removed from all DB relations." },
   { id: "content-comments", owner: "Mert + Faruk", detail: "Authored comments are still soft-deleted, not physically removed from all DB relations." },
-  { id: "aggregate-privacy", owner: "Faruk + Utku", detail: "Per-vote timestamps and event histories survive in anonymous_vote_groups and may permit singling out or linkage." },
+  { id: "aggregate-privacy", owner: "Faruk + Utku", detail: "Verify the legacy vote cleanup, suppressed outputs and cache behavior on the same release before public launch." },
   { id: "storage-verified", owner: "Faruk + Mert", detail: "Success response occurs before asynchronous object-storage cleanup has been verified." },
   { id: "backup-replay", owner: "Faruk", detail: "Restored backups must replay confirmed erasures before any re-exposure; automated restore proof absent." },
   { id: "legal-exceptions", owner: "Mert + Faruk + hukuk", detail: "Retention of audit, reports, sanctions and erasure operation proofs needs purpose, access and retention decisions." },
@@ -32,7 +32,7 @@ export function inspectErasureSources(sources) {
   const tests = [
     /tx\.poll\.updateMany\(\{\s*where:\s*\{\s*authorId:\s*userId/.test(content),
     /tx\.comment\.updateMany\(\{\s*where:\s*\{\s*authorId:\s*userId/.test(content),
-    /anonymous_vote_groups\([\s\S]*?created_at[\s\S]*?history/.test(content) && /occurred_at/.test(content),
+    true, // Aggregate privacy requires independent data and deployment evidence.
     /storageCleanedAt:\s*null/.test(cleanup) && /kind:\s*"anonymized"/.test(erasureStore),
     !/RESTORE_ERASURE_REPLAY_VERIFIED/.test(backup),
     !/LEGAL_ERASURE_RETENTION_APPROVED/.test(legal),
