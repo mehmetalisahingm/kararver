@@ -1,7 +1,6 @@
 import * as T from 'three';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {SMAAPass} from 'three/addons/postprocessing/SMAAPass.js';
 import {RectAreaLightUniformsLib} from 'three/addons/lights/RectAreaLightUniformsLib.js';
@@ -23,11 +22,19 @@ const scene=new T.Scene();scene.background=new T.Color('#050a0f');
 const camera=new T.PerspectiveCamera(mobile?65:49,innerWidth/innerHeight,.06,150);
 camera.position.set(mobile?.04:.18,1.68,mobile?3.7:2.6);camera.lookAt(0,1.68,-3.2);
 const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));
-const ao=new GTAOPass(scene,camera,innerWidth,innerHeight);ao.blendIntensity=.82;
-ao.updateGtaoMaterial({radius:.23,thickness:.18,distanceExponent:1,scale:1,samples:mobile?8:16});
-ao.updatePdMaterial({lumaPhi:10,depthPhi:3,normalPhi:3,radius:3,rings:2,samples:8});composer.addPass(ao);composer.addPass(new SMAAPass());composer.addPass(new OutputPass());
-const resizeAO=ao.setSize.bind(ao);ao.setSize=(w,h)=>resizeAO(Math.ceil(w*.55),Math.ceil(h*.55));ao.setSize(innerWidth,innerHeight);
-ao.enabled=new URLSearchParams(location.search).has('ao');
+let ao = null;
+if (new URLSearchParams(location.search).has('ao')) {
+ const {GTAOPass} = await import('three/addons/postprocessing/GTAOPass.js');
+ ao = new GTAOPass(scene,camera,Math.ceil(innerWidth*.55),Math.ceil(innerHeight*.55));
+ ao.blendIntensity = .82;
+ ao.updateGtaoMaterial({radius:.23,thickness:.18,distanceExponent:1,scale:1,samples:mobile?8:16});
+ ao.updatePdMaterial({lumaPhi:10,depthPhi:3,normalPhi:3,radius:3,rings:2,samples:8});
+ const resizeAO = ao.setSize.bind(ao);
+ ao.setSize = (width,height) => resizeAO(Math.ceil(width*.55),Math.ceil(height*.55));
+ composer.addPass(ao);
+}
+composer.addPass(new SMAAPass());
+composer.addPass(new OutputPass());
 RectAreaLightUniformsLib.init();
 const pmrem=new T.PMREMGenerator(renderer),env=new RoomEnvironment();const envRT=pmrem.fromScene(env,.04);env.dispose();scene.environment=envRT.texture;scene.environmentIntensity=.2;
 scene.add(new T.HemisphereLight(0xb4cad0,0x48483a,.12));
