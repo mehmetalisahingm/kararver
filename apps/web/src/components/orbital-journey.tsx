@@ -60,7 +60,7 @@ export function OrbitalJourney() {
     <section ref={choices.ref} className="decision-capsules" id="decision-capsules" data-still={choices.still} aria-labelledby="decision-title">
       <div className="decision-topline"><span className="journey-kicker">03 / YÖNÜNÜ BELİRLE</span><span aria-hidden="true">İKİ YOL / TEK SEN</span></div>
       <div className="decision-heading"><h2 id="decision-title">Bir seçim yap.<br /><em>Yolun değişsin.</em></h2><p>Bir soru, başka bir bakış açısı ya da hiç düşünmediğin bir cevap. İlk adım senin.</p></div>
-      <div className="decision-bay" data-selected={selected || undefined} aria-busy={selected !== null}>
+      <div className="decision-bay" data-artwork-ready={choiceArtworkReady || undefined} data-selected={selected || undefined} aria-busy={selected !== null}>
         {choiceArtworkReady && <img src="/art/space/decision-capsules-journey.webp" alt="" width={1672} height={941} decoding="async" />}
         <Link className="decision-path decision-path--left" href="/kesfet" onClick={event => choose(event, "explore", "/kesfet")}><span className="decision-number">01 / KEŞFET</span><span className="decision-path-title">Fikirlere<br />yaklaş.</span><span className="decision-action">Soruları keşfet <b aria-hidden="true">↗</b></span></Link>
         <Link className="decision-path decision-path--right" href="/olustur" onClick={event => choose(event, "create", "/olustur")}><span className="decision-number">02 / OLUŞTUR</span><span className="decision-path-title">Sorunu<br />ortaya koy.</span><span className="decision-action">Bir soru oluştur <b aria-hidden="true">↗</b></span></Link>
