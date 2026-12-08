@@ -28,6 +28,8 @@ Yeni anket ve tartışma gövdesi, değişiklik ve ek açıklama için **taslak 
 
 # #285 — İşletmeci kararı ve veri işleme karar paketi
 
+8 Aralık 2026 güncellemesi [V1 yayın hukuk kaydında](LEGAL_285_V1_RELEASE_RECORD_2026_12_08.md) veri işleme matrisi, güncel mevzuat değerlendirmesi, staging kanıtı ve metin taslaklarıyla birlikte yer alır.
+
 1 Kasım 2026. Bağlantılar: #284, #285–#291, #181, #183, #51/#53/#54. Bu dosya teknik hazırlık ve açık karar kaydıdır; onaylı aydınlatma/sözleşme metni veya hukuki kabul değildir.
 
 ## 8 Kasım — 18+ ürün politikası (yeni, kesin karar)
