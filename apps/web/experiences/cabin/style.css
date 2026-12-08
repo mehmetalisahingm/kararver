@@ -5,3 +5,15 @@
 button:disabled{opacity:.45;cursor:default}.settings select{background:#202b26;color:#edece3;border:1px solid #c5d3b848;border-radius:3px;margin-left:10px;padding:5px;font:inherit}#loading[role=alert]{flex-direction:column;gap:20px}#loading[role=alert] button{background:#d6e8a7;border:0;border-radius:3px;padding:12px 20px;color:#202819}
 
 body[data-embedded=true] header{inset:100px 26px auto;justify-content:flex-end}body[data-embedded=true] header :is(.brand,.mission){display:none}
+
+/* Calm mode (?calm): only the cabin stays; objects and experiment controls give way to one message. */
+.manifesto,.manifesto-shade{display:none}
+body[data-calm=true] :is(header,.intro,.state,footer){display:none}
+body[data-calm=true] .manifesto-shade{display:block;position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#070b0ee6 0%,#070b0ea8 34%,#070b0e1f 62%,transparent 80%),linear-gradient(0deg,#070b0eb3 0%,transparent 32%)}
+body[data-calm=true] .manifesto{display:block;position:absolute;left:7%;top:50%;transform:translateY(-50%);max-width:min(760px,86vw);text-shadow:0 2px 24px #000a}
+.manifesto>span{display:inline-flex;align-items:center;gap:12px;font-size:10px;letter-spacing:2.6px;color:#d6e8a7}
+.manifesto>span::before{content:"";width:34px;height:1px;background:#d6e8a7}
+.manifesto h2{margin:26px 0 30px;font-size:clamp(58px,7.4vw,124px);line-height:.9;letter-spacing:-.055em;font-weight:650;color:#f4f2e9}
+.manifesto em{font-family:Georgia,serif;font-weight:400;letter-spacing:-.035em;color:#e8f3be}
+.manifesto p{margin:0;font-size:clamp(15px,1.25vw,19px);line-height:1.6;color:#dcddd0;max-width:34em}
+@media(max-width:700px){body[data-calm=true] .manifesto{left:22px;right:22px;top:auto;bottom:120px;transform:none}.manifesto h2{font-size:48px;margin:18px 0 20px}.manifesto p{font-size:14px}body[data-calm=true] .manifesto-shade{background:linear-gradient(0deg,#070b0ef2 0%,#070b0eb3 45%,#070b0e33 75%,transparent)}}

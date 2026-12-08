@@ -10,6 +10,8 @@ import {applyProjectedFinish} from './projected-finish.js';
 
 const host=document.querySelector('#scene'),mobile=innerWidth<700;
 document.body.dataset.embedded=String(new URLSearchParams(location.search).has('embed'));
+// Calm mode: the cabin alone, as a still backdrop for one message. No objects, physics or controls.
+const calm=new URLSearchParams(location.search).has('calm');document.body.dataset.calm=String(calm);
 const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.25:1.6));renderer.setSize(innerWidth,innerHeight);
 renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.87;
@@ -79,7 +81,7 @@ function cacheCabin(){
  cachedYaw=yaw.x;cachedPitch=yaw.y;staticDirty=false;
 }
 
-let paused=matchMedia('(prefers-reduced-motion:reduce)').matches,gravity=false,roomOnly=true,disposed=false;
+let paused=calm||matchMedia('(prefers-reduced-motion:reduce)').matches,gravity=false,roomOnly=true,disposed=false;
 let offscreen=false,priorPause=paused;
 addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==parent||event.data?.type!=='kararver-cabin-visibility')return;const hide=!event.data.visible;if(hide===offscreen)return;offscreen=hide;if(hide){priorPause=paused;paused=true;physics?.cancelDrag();cancelAnimationFrame(frame);frame=0;}else{paused=priorPause;last=performance.now();wake();}});
 document.querySelector('#pause').ariaPressed=String(paused);document.querySelector('#pause').textContent=paused?'▷':'Ⅱ';document.querySelector('#pause').setAttribute('aria-label',paused?'Hareketi başlat':'Hareketi durdur');
@@ -116,7 +118,7 @@ function captureEnvironment(){const visibles=[];roots.forEach(o=>{visibles.push(
 if(location.hostname==='127.0.0.1'||location.hostname==='localhost')window.__cabin={get camera(){return camera;},get scene(){return scene;},get renderer(){return renderer;},get physics(){return physics;},composer,ao,roots,room,reset,setGravity,showObjects,captureEnvironment,get gravity(){return gravity;},setView(x,y=0){yaw.tx=x;yaw.ty=y;wake();},setPause(value){paused=value;last=performance.now();wake();},stats:()=>({drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,roomOnly,gravity,paused})};
 document.querySelector('#loading').remove();last=performance.now();wake();
 // Object assembly is intentionally separate from the environment's geometry and lighting.
-if(!new URLSearchParams(location.search).has('room'))import('./objects-runtime.js').then(async({createObjects})=>{
+if(!calm&&!new URLSearchParams(location.search).has('room'))import('./objects-runtime.js').then(async({createObjects})=>{
  const result=await createObjects({scene,camera,canvas,roots,getGravity:()=>gravity,resume,wake,onSelect:id=>{selected=id;document.querySelector('#selected').textContent=id?({apple:'Elma',astronaut:'Astronot',laptop:'Laptop',glass:'Bardak',cup:'Fincan',notebook:'Defter',water:'Su',milk:'Süt'}[id])+' seçili · Ok tuşlarıyla da hareket ettir.':'Sonra yer çekimini aç.';}});
  if(!new URLSearchParams(location.search).has('geometry')){
   const fabricFinish=await new T.TextureLoader().loadAsync('/experiences/cabin/textures/suit-photographic-bake.webp');fabricFinish.colorSpace=T.SRGBColorSpace;fabricFinish.anisotropy=8;
