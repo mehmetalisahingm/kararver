@@ -25,6 +25,7 @@ import { registerDataExportRoutes } from "./modules/data-exports/routes.ts";
 import type { DataExportStore } from "./modules/data-exports/store.ts";
 import type { AdminUserStore } from "./modules/admin-users/store.ts";
 import type { PasswordHasher } from "./modules/auth/crypto.ts";
+import { unavailableAgeVerifier, type AgeVerifier } from "./modules/auth/age-verification.ts";
 import { registerAuthRoutes } from "./modules/auth/routes.ts";
 import { registerCommunityAdminRoutes } from "./modules/communities/admin-routes.ts";
 import { registerCommunityOwnerRoutes, type CommunityOwnerStore } from "./modules/communities/owner.ts";
@@ -121,6 +122,10 @@ export type AppDeps = {
   adultDeclarationRequired?: boolean;
   /** #289 yayın anahtarı; verilmezse config.legacyAdultDeclarationEnforced (env LEGACY_ADULT_DECLARATION_ENFORCED, varsayılan false). */
   legacyAdultDeclarationEnforced?: boolean;
+  /** #289 yaş belirteci doğrulayıcısı; verilmezse rehber yayımlanana kadar hep UNAVAILABLE döner. */
+  ageVerifier?: AgeVerifier;
+  /** Verilmezse config.ageVerificationRequired (env AGE_VERIFICATION_REQUIRED). */
+  ageVerificationRequired?: boolean;
   /** Verilmezse anket route'ları kaydedilmez (ör. sadece auth'u test eden düzenek). */
   pollStore?: PollStore;
   /** KV-22 public profil/private bookmark store'u; pollStore ile birlikte route'ları açar. */
@@ -327,6 +332,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     mediaPublicBaseUrl: config.mediaPublicBaseUrl,
     isRegistrationEnabled,
     adultDeclarationRequired: deps.adultDeclarationRequired ?? true,
+    ageVerification: { required: deps.ageVerificationRequired ?? config.ageVerificationRequired, verifier: deps.ageVerifier ?? unavailableAgeVerifier },
     loginGuard: limiter?.login,
     initialGrant: settings ? async () => (await settings.pointSettings()).initialGrant : undefined,
   });

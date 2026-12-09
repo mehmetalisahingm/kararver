@@ -171,8 +171,8 @@ export class ApiClient implements ProductClient {
     if (user.adultDeclarationRequired) throw new UiError("DECLARATION_PENDING", "Beyan henüz doğrulanamadı. Durumunu kontrol edip tekrar dene.");
     return user;
   }
-  async register(name: string, email: string, password: string, username?: string, adultConfirmed?: boolean) {
-    await this.http.request("auth.register", { body: { displayName: name, email, password, username, ...(adultConfirmed === undefined ? {} : { adultConfirmed }) } });
+  async register(name: string, email: string, password: string, username?: string, adultConfirmed?: boolean, ageToken?: string) {
+    await this.http.request("auth.register", { body: { displayName: name, email, password, username, ...(adultConfirmed === undefined ? {} : { adultConfirmed }), ...(ageToken ? { ageToken } : {}) } });
   }
   async verify(_email: string, token: string) { await this.http.request("auth.email.verify", { body: { token } }); if (this.user) await this.restore(); }
   async resendVerification() { await this.http.request("auth.email.resend"); }

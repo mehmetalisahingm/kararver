@@ -77,6 +77,8 @@ export const authEndpoints = [
         password: Password,
         /** 18+ ürün politikası için öz beyan; kimlik/gerçek yaş doğrulaması değildir. */
         adultConfirmed: z.boolean().optional(),
+        /** #289 e-Devlet yaş doğrulama belirteci; AGE_VERIFICATION_REQUIRED açıkken zorunlu. Saklanmaz. */
+        ageToken: z.string().trim().min(1).max(4096).optional(),
       }),
     },
     responses: { 202: dataOf(z.strictObject({ status: z.literal("VERIFICATION_SENT") })) },

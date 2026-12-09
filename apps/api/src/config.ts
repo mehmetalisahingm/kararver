@@ -33,6 +33,11 @@ const Env = z.object({
    * Web beyan ekranı (POST /me/adult-declaration) yayına girmeden açılmamalı; yeni kayıttaki beyan şartı bu anahtardan bağımsızdır.
    */
   LEGACY_ADULT_DECLARATION_ENFORCED: bool.default(false),
+  /**
+   * #289 e-Devlet yaş doğrulama belirteci (RG 10.10.2026/33396 Md. 6–7). true iken yeni kayıt geçerli 18+ belirteci ister.
+   * Başkanlık rehberi (Md. 12) yayımlanıp doğrulayıcı bağlanana kadar açılırsa yeni kayıt güvenli tarafta reddedilir.
+   */
+  AGE_VERIFICATION_REQUIRED: bool.default(false),
   MAIL_TRANSPORT: z.enum(["console", "smtp", "mailpit_api"]).default("console"),
   MAIL_FROM: z.string().min(3),
   // MAIL_TRANSPORT=smtp iken zorunlu: smtp://kullanici:parola@host:587 (STARTTLS) veya smtps://...:465 (TLS).
@@ -89,6 +94,8 @@ export type Config = {
   roleApprovalsRequired: boolean;
   /** #289: eski hesaplarda katılım kısıtı açık mı (yeni kayıt şartından bağımsız). */
   legacyAdultDeclarationEnforced: boolean;
+  /** #289: yeni kayıtta e-Devlet yaş belirteci zorunlu mu. */
+  ageVerificationRequired: boolean;
   mail: MailConfig;
   /** KV-19 hız sınırı açık mı (staging/production'da zorunlu). */
   rateLimitEnabled: boolean;
@@ -191,6 +198,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     emailVerificationRequired: e.EMAIL_VERIFICATION_REQUIRED,
     roleApprovalsRequired: e.ROLE_APPROVALS_REQUIRED,
     legacyAdultDeclarationEnforced: e.LEGACY_ADULT_DECLARATION_ENFORCED,
+    ageVerificationRequired: e.AGE_VERIFICATION_REQUIRED,
     mail:
       e.MAIL_TRANSPORT === "smtp"
         ? { transport: "smtp", from: e.MAIL_FROM, smtpUrl: e.SMTP_URL, requireTls: deployed }

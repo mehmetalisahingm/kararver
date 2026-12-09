@@ -198,6 +198,9 @@ export type HarnessOptions = {
   mfaKey?: string;
   /** Legacy auth fixtures predate the 18+ contract. New policy tests MUST pass true. */
   adultDeclarationRequired?: boolean;
+  /** #289 yaş belirteci zorunluluğu ve test doğrulayıcısı. */
+  ageVerificationRequired?: boolean;
+  ageVerifier?: import("../../src/modules/auth/age-verification.ts").AgeVerifier;
   /** #289 eski hesap katılım kısıtı (yayın anahtarı). */
   legacyAdultDeclarationEnforced?: boolean;
 };
@@ -262,6 +265,8 @@ export async function createHarness(factory: BackendFactory, options: HarnessOpt
     now: () => clock.now,
     isRegistrationEnabled: fixed ? async () => registrationEnabled.value : undefined,
     adultDeclarationRequired: options.adultDeclarationRequired ?? false,
+    ageVerificationRequired: options.ageVerificationRequired ?? false,
+    ageVerifier: options.ageVerifier,
     legacyAdultDeclarationEnforced: options.legacyAdultDeclarationEnforced ?? false,
     decisionStore: backend.prisma ? createPrismaDecisionStore(backend.prisma) : undefined,
     profileStore: backend.prisma ? createPrismaProfileStore(backend.prisma) : undefined,

@@ -30,12 +30,15 @@ export function AuthScreen({
 }) {
   const { client, user, syncUser, notify, returnTo } = useProduct();
   const demo = process.env.NEXT_PUBLIC_KV_DATA_MODE === "demo"; // #187: build sabiti, api modunda demo notu ve hesapları bundle'dan elenir
+  // #289: API'deki AGE_VERIFICATION_REQUIRED ile birlikte açılır (build sabiti). Belirteç yalnız kayıt isteğinde gönderilir, saklanmaz.
+  const ageVerification = !demo && process.env.NEXT_PUBLIC_AGE_VERIFICATION_REQUIRED === "true";
   const router = useRouter();
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [adultConfirmed, setAdultConfirmed] = useState(false);
+  const [ageToken, setAgeToken] = useState("");
   const [needsAdultDeclaration, setNeedsAdultDeclaration] = useState(false);
   const [legacyAdultConfirmed, setLegacyAdultConfirmed] = useState(false);
   const legacyDeclaration = useRef<HTMLInputElement>(null);
@@ -181,7 +184,11 @@ export function AuthScreen({
           setError("Kayıt için 18 yaşını doldurmuş olman gerekiyor.");
           return;
         }
-        await client.register(name, email, password, username, adultConfirmed);
+        if (ageVerification && !ageToken.trim()) {
+          setError("Kayıt için e-Devlet yaş doğrulama kodunu girmelisin.");
+          return;
+        }
+        await client.register(name, email, password, username, adultConfirmed, ageVerification ? ageToken.trim() : undefined);
         if (demo) {
           router.push(`/dogrula${emailSuffix}`);
         } else {
@@ -352,6 +359,23 @@ export function AuthScreen({
               <span>18 yaşımı doldurduğumu beyan ediyorum. KararVer'e yalnızca 18 yaş ve üzerindeki kişiler kayıt olabilir.</span>
             </label>
           )}
+          {mode === "register" && ageVerification && (
+            <Field id="ageToken" label="e-Devlet yaş doğrulama kodu" help="Kodu e-Devlet'teki yaş doğrulama hizmetinden alabilirsin. Kodda adın veya kimlik numaran yer almaz; yalnızca 18 yaşını doldurup doldurmadığın görülür. KararVer bu kodu saklamaz. e-Devlet şifreni asla KararVer'e veya başka bir siteye yazma.">
+              <input
+                id="ageToken"
+                name="ageToken"
+                disabled={!interactive}
+                autoComplete="off"
+                spellCheck={false}
+                required
+                maxLength={4096}
+                className="kv-input"
+                value={ageToken}
+                aria-describedby="ageToken-help"
+                onChange={(e) => setAgeToken(e.target.value)}
+              />
+            </Field>
+          )}
           {demo && ["verify", "reset"].includes(mode) && (
             <Field id="code" label="Demo kodu">
               <input
@@ -371,7 +395,7 @@ export function AuthScreen({
           )}
           {!demo && ["verify", "reset"].includes(mode) && <p className="kv-help">{code ? "E-postadaki bağlantı alındı. İşlemi tamamlamak için onayla." : "E-postana gönderilen bağlantıyı açmalısın."}</p>}
           <ErrorMessage message={error} />
-          <button className="kv-button" disabled={!interactive || busy || (!demo && mode === "register" && !adultConfirmed) || (!demo && ["verify", "reset"].includes(mode) && !code)} aria-busy={!interactive || busy}>
+          <button className="kv-button" disabled={!interactive || busy || (!demo && mode === "register" && !adultConfirmed) || (ageVerification && mode === "register" && !ageToken.trim()) || (!demo && ["verify", "reset"].includes(mode) && !code)} aria-busy={!interactive || busy}>
             {busy
               ? "İşlem sürüyor…"
               : mode === "login"

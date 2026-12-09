@@ -4,6 +4,7 @@ import type { Route } from "../../http/route.ts";
 import { sendSafely, type Mailer } from "../../mail/mailer.ts";
 import type { LoginGuard } from "../rate-limit/limiter.ts";
 import { toMe, type RolesOf } from "../users/me.ts";
+import type { AgeVerifier } from "./age-verification.ts";
 import { hashToken, newToken, type PasswordHasher } from "./crypto.ts";
 import { passwordResetMail, PASSWORD_RESET_TTL_MS } from "./reset-mail.ts";
 import { createSessionCookies, type SessionSettings } from "./session.ts";
@@ -23,6 +24,8 @@ export type AuthDeps = {
   isRegistrationEnabled: () => Promise<boolean>;
   /** New signups must declare 18+. Legacy test fixtures can opt out explicitly. */
   adultDeclarationRequired: boolean;
+  /** #289 e-Devlet yaş belirteci zorunluluğu; verilmezse kapalı. */
+  ageVerification?: { required: boolean; verifier: AgeVerifier };
   /** points.initialGrant (KV-40); verilmezse resmî varsayılan. */
   initialGrant?: () => Promise<number>;
   /** KV-19 (#21) başarısız giriş sınırı; verilmezse sınır yok (auth-only test düzenekleri). */
@@ -75,6 +78,22 @@ export function registerAuthRoutes(route: Route, deps: AuthDeps): void {
     // This is an adult self-declaration, NOT verified age or legal consent.
     if (deps.adultDeclarationRequired && body.adultConfirmed !== true) {
       throw new ApiError("VALIDATION_ERROR", "KararVer'e kayıt için 18 yaşını doldurmuş olmalısın.", [{ field: "adultConfirmed", code: "adult_declaration_required" }]);
+    }
+    // #289: belirteç yalnız burada doğrulanır; saklanmaz, loglanmaz (Yönetmelik Md. 7/1-ç).
+    if (deps.ageVerification?.required) {
+      if (!body.ageToken) {
+        throw new ApiError("VALIDATION_ERROR", "Kayıt için e-Devlet yaş doğrulama kodunu girmelisin.", [{ field: "ageToken", code: "age_token_required" }]);
+      }
+      const age = await deps.ageVerification.verifier.verify(body.ageToken);
+      if (age === "UNAVAILABLE") {
+        throw new ApiError("FEATURE_DISABLED", "Yaş doğrulama şu an yapılamıyor. Daha sonra tekrar dene.");
+      }
+      if (age === "INVALID") {
+        throw new ApiError("VALIDATION_ERROR", "Yaş doğrulama kodu geçersiz veya süresi dolmuş.", [{ field: "ageToken", code: "age_token_invalid" }]);
+      }
+      if (age !== "ADULT") {
+        throw new ApiError("VALIDATION_ERROR", "KararVer'e kayıt için 18 yaşını doldurmuş olmalısın.", [{ field: "ageToken", code: "age_under_18" }]);
+      }
     }
     const emailNormalized = normalizeEmail(body.email);
     const passwordHash = await hasher.hash(body.password);
