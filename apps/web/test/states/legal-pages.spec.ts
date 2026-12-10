@@ -91,17 +91,18 @@ test.describe("server-rendered legal document fixture", () => {
 });
 
 test.describe("public legal access independent of session API", () => {
-  test("unconfigured package stays unpublished rather than rendering draft legal text", async ({ page }) => {
+  // #285: the operator-approved V1 package (published.ts, 2026-12-09) is live; it must stay readable while the session API fails.
+  test("published package renders without touching the session API", async ({ page }) => {
     const mock = await api(page); let sessions = 0;
     mock.handlers.set("me.get", async route => { sessions++; await route.fulfill({ status: 500, json: failure() }); });
     const response = await page.goto("/yasal");
-    // Next's parent loading boundary returns 200 for streamed not-found responses.
-    expect([200, 404]).toContain(response!.status());
-    await expect(page.getByRole("heading", { name: "Bu sayfayı bulamadık.", exact: true })).toBeVisible();
+    expect(response!.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Yasal bilgiler", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "karariniverdestek@gmail.com", exact: true })).toHaveAttribute("href", "mailto:karariniverdestek@gmail.com");
+    for (const href of ["/yasal/kvkk-aydinlatma-metni", "/yasal/kullanim-kosullari", "/yasal/cerez-politikasi", "/yasal/iletisim"])
+      await expect(page.locator(`main a[href="${href}"]`)).toHaveCount(1);
     await expect(page.getByText("Oturum kontrol ediliyor…", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("navigation", { name: "Yasal bilgiler", exact: true })).toHaveCount(0);
     expect(await page.content()).not.toContain("legal@example.test");
-    expect(await page.locator('meta[name="robots"][content*="noindex"]').count()).toBeGreaterThan(0);
     expect(sessions).toBe(0);
   });
 });
