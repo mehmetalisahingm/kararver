@@ -5,6 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { ApiClient } from "../lib/api-client";
+import { restoreWithWakeRetry } from "../lib/session-restore";
 import type { DemoClient } from "../lib/demo-client";
 import { SpaceHero } from "./space-hero";
 import { SceneMotionProvider } from "./scene-motion";
@@ -76,6 +77,9 @@ export function ProductProvider({ children }: { children: ReactNode }) {
   const [sessionReady, setSessionReady] = useState(false);
   const [sessionError, setSessionError] = useState("");
   const [sessionAttempt, retrySession] = useState(0);
+  // Cold start: the single automatic retry is running; the visitor can cancel it.
+  const [sessionWaking, setSessionWaking] = useState(false);
+  const sessionAbort = useRef<AbortController | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [commentDrafts, setCommentDrafts] = useState<
@@ -134,11 +138,18 @@ export function ProductProvider({ children }: { children: ReactNode }) {
     }
     let active = true;
     const unsubscribe = client.subscribe(() => { if (active) setUser(client.current()); });
+    const controller = new AbortController();
+    sessionAbort.current = controller;
     setSessionError("");
-    client.restore().then(() => { if (active) setSessionReady(true); }).catch((error) => {
-      if (active) setSessionError(error.message);
-    });
-    return () => { active = false; unsubscribe(); };
+    setSessionWaking(false);
+    restoreWithWakeRetry(read => client.restore(read), controller.signal, () => { if (active) setSessionWaking(true); })
+      .then(() => { if (active) setSessionReady(true); })
+      .catch((error) => {
+        if (!active) return;
+        setSessionWaking(false);
+        setSessionError(controller.signal.aborted ? "Bağlantı denemesini durdurdun." : error.message);
+      });
+    return () => { active = false; controller.abort(); sessionAbort.current = null; unsubscribe(); };
   }, [client, sessionAttempt]);
   useEffect(() => {
     const notifications = client.notifications;
@@ -327,8 +338,9 @@ export function ProductProvider({ children }: { children: ReactNode }) {
             </p>}
             {pathname !== "/" && pathname !== "/kesfet" && pathname !== "/topluluklar" && <StudioAtmosphere pathname={pathname} unread={unreadNotifications} />}
             {sessionReady || publicPollRead ? <Fragment key={(pathname === "/giris" || pathname === "/kayit") ? "auth-session" : (user?.id ?? "guest")}>{children}</Fragment> : <div className="kv-card kv-state">
-              <h1>{sessionError ? "Bağlantı kurulamadı." : "Oturum kontrol ediliyor…"}</h1>
-              {sessionError && <><p role="alert">{sessionError}</p><button className="kv-button" onClick={() => retrySession(n => n + 1)}>Tekrar dene</button></>}
+              <h1>{sessionError ? "Bağlantı kurulamadı." : sessionWaking ? "Sunucu uyanıyor…" : "Oturum kontrol ediliyor…"}</h1>
+              {!sessionError && sessionWaking && <><p role="status">Site bir süre kullanılmadığında sunucu uykuya geçer. İlk açılış bir dakika kadar sürebilir; bir kez daha deniyoruz.</p><button className="kv-button" onClick={() => sessionAbort.current?.abort()}>Vazgeç</button></>}
+              {sessionError &&<><p role="alert">{sessionError}</p><button className="kv-button" onClick={() => retrySession(n => n + 1)}>Tekrar dene</button></>}
             </div>}
           </div>
           <aside className="app-aside" aria-label="Topluluk önerileri">

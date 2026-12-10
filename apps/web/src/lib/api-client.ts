@@ -147,15 +147,16 @@ export class ApiClient implements ProductClient {
       createdAt: data.createdAt,
     })!;
   }
-  private async refreshPoints() {
+  private async refreshPoints(read: { signal?: AbortSignal; timeoutMs?: number } = {}) {
     if (!this.user) return null;
-    const { data } = dataOf(PointsSummary).parse(await this.http.request("points.get"));
+    const { data } = dataOf(PointsSummary).parse(await this.http.request("points.get", read));
     return this.setUser({ ...this.user, balance: data.balance, publishCost: data.publishCost });
   }
-  async restore() {
+  /** read: optional cancellation and read deadline, used by the one-time cold-start retry (session-restore.ts). */
+  async restore(read: { signal?: AbortSignal; timeoutMs?: number } = {}) {
     try {
-      this.acceptUser(await this.http.request("me.get"));
-      return (await this.refreshPoints())!;
+      this.acceptUser(await this.http.request("me.get", read));
+      return (await this.refreshPoints(read))!;
     }
     catch (error) { if (error instanceof UiError && error.code === "UNAUTHENTICATED") return this.setUser(null); throw error; }
   }
