@@ -1,7 +1,8 @@
 import { ErrorBody, getEndpoint } from "@kararver/contracts";
 import { UiError } from "./model.ts";
 
-type Options = { params?: Record<string, string>; query?: Record<string, string | undefined>; body?: unknown; key?: string; signal?: AbortSignal };
+/** timeoutMs: per-call read deadline (GET only); defaults to the client's readTimeoutMs. Never causes an automatic retry. */
+type Options = { params?: Record<string, string>; query?: Record<string, string | undefined>; body?: unknown; key?: string; signal?: AbortSignal; timeoutMs?: number };
 export class HttpClient {
   readonly baseUrl: string;
   private fetcher: typeof fetch;
@@ -29,7 +30,7 @@ export class HttpClient {
     const cancelRead = () => deadline?.abort(options.signal?.reason);
     options.signal?.addEventListener("abort", cancelRead, { once: true });
     let timedOut = false;
-    const timer = deadline ? setTimeout(() => { timedOut = true; deadline.abort(); }, this.readTimeoutMs) : undefined;
+    const timer = deadline ? setTimeout(() => { timedOut = true; deadline.abort(); }, options.timeoutMs ?? this.readTimeoutMs) : undefined;
     let response: Response;
     let text: string;
     try {
